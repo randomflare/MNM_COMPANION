@@ -1,10 +1,13 @@
-# Publishes a release whenever a version tag (v1.2.0 etc.) is pushed:
-# builds the setup zip, takes that version's notes from CHANGELOG.md, adds the SHA-256
-# the app's updater checks, and attaches the zip. The apps out there see it within hours.
+# Publishes a release whenever a new version reaches main: when APP_VERSION in app/companion.html
+# changes to a version that has no release yet, this builds the setup zip, takes that version's
+# notes from CHANGELOG.md, adds the SHA-256 the app's updater checks, tags it vX.Y.Z and publishes.
+# The apps out there see it within a few hours and offer "Update now".
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['app/**', 'installer/**', 'CHANGELOG.md']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -12,11 +15,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read the version
+        id: v
+        run: echo "ver=$(grep -oP "const APP_VERSION = '\K[0-9.]+" app/companion.html)" >> "$GITHUB_OUTPUT"
+      - name: Skip if this version is already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.ver }}" >/dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
       - name: Build the setup zip
+        if: steps.check.outputs.new == 'yes'
         run: python3 tools/build_release.py | tee build.txt
       - name: Write the release notes
+        if: steps.check.outputs.new == 'yes'
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${{ steps.v.outputs.ver }}"
           awk -v v="## $VER" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
           {
             echo
@@ -26,6 +40,7 @@ jobs:
           } >> notes.md
           cat notes.md
       - name: Publish
+        if: steps.check.outputs.new == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "MnM Companion ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        run: gh release create "v${{ steps.v.outputs.ver }}" dist/*.zip --target "$GITHUB_SHA" --title "MnM Companion ${{ steps.v.outputs.ver }}" --notes-file notes.md
