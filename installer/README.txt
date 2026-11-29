@@ -1,4 +1,4 @@
-MnM Companion 1.1
+MnM Companion 1.1.1
 A second-monitor dashboard for Monsters & Memories: damage meter, spell, mez and charm
 timers, named respawns, loot values, XP rates, auctions, alerts with sound and voice.
 

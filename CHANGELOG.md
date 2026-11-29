@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+- First update delivered through the app's own Update now button.
+- From the next update on, the app confirms each update with a message and an entry in Events.
+
 ## 1.1.0
 - Updates itself: a banner offers "Update now" when a new version is out; settings are kept.
 - Charm timers (Siren's Compulsion and other charms) in Crowd control, with "about to wear off" and "charm broke" alerts.
