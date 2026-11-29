@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- Targeting a named whose timer is still running ends the timer: it's up. The time since the kill becomes its respawn time, and the app keeps the shortest time seen, so the timer gets more accurate every camp.
+
 ## 1.2.0
 - New Map tab: every zone's map from MnM Atlas (mnmatlas.com) with named mobs, camps, vendors, trainers and more; search, floors, zoom and drag.
 - "Where am I": the app guesses your position from what you target and fight (a named or NPC pins you closely, a camp mob to its camp) and draws a circle on the map.

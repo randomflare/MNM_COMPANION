@@ -939,7 +939,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1204,6 +1204,26 @@ function learnRespawn(timerId) {
   save(); renderNamedTable();
   NT = NT.filter((y) => y !== x); saveNT(); renderNamed();
   toast(`${x.name}: respawn saved as ${mins} min`, 'green');
+}
+
+// Targeting a named whose timer is still running means it has respawned. The time since the kill is the
+// longest its respawn can be (it may have popped a bit earlier), so the app keeps the shortest time seen
+// and uses that from then on.
+function namedSeenUp(name, t) {
+  if (!name || /corpse/i.test(name) || (TARGET.hp != null && TARGET.hp <= 0)) return;
+  const x = NT.find((y) => !y.ph && sameMob(y.name, name)); if (!x) return;
+  if (t - x.killed < 90000) return;                       // just killed: that's it dying, or its corpse
+  const mins = Math.max(1, Math.round(((t - x.killed) / 60e3) * 2) / 2);
+  let u = namedDef(x.name); const before = u && u.respawn && !x.est ? +u.respawn : null;
+  if (!u) { const db = NAMED_IDX.get(x.name.toLowerCase()); u = { id: uid(), name: x.name, zone: db ? db.z : curZone, respawn: mins, varMin: 0, warn: 60, sound: 'alarm', on: true }; G().named.unshift(u); }
+  // keep the shortest; ignore a much shorter one (probably someone else killed it in between)
+  const keep = before == null ? mins : mins < before && mins >= before * 0.5 ? mins : before;
+  u.respawn = keep; u.seenUp = (u.seenUp || 0) + 1;
+  save(); renderNamedTable();
+  NT = NT.filter((y) => y !== x); saveNT(); renderNamed(); renderOverlay();
+  const msg = before == null ? `respawn saved as ${keep} min` : keep < before ? `respawn now ${keep} min (was ${before})` : `respawn stays ${before} min`;
+  toast(`${x.name} is up: ${msg}`, 'green');
+  feed('alert', `🎯 You targeted <a href="#" data-named="${esc(x.name)}" class="iname">${esc(x.name)}</a>: it's up ${fmtDur(t - x.killed)} after the kill. ${esc(msg[0].toUpperCase() + msg.slice(1))}.`, { t });
 }
 
 function tickNamed() {
@@ -2886,6 +2906,7 @@ function onTargetSnap(snap) {
   const nice = name.toLowerCase().replace(/^(an?|the) /, (m) => m);            // "A CRYSTALLIZED SKELETON" -> "a crystallized skeleton"
   TARGET = { name: nice, hp, t, inst: hp != null && !isPlayer(name) ? matchInst(nice, hp, t) : null };
   if (nice !== mapLastTarget.n || t - mapLastTarget.t > 20000) { mapLastTarget = { n: nice, t }; mapClue('target', nice, t); }
+  if (NT.length && !isPlayer(name)) namedSeenUp(nice, t);
   dotDirty = true;
 }
 // Which of the same-named mobs is this? Health only goes down (a little regen allowed).
