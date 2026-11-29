@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+- New Map tab: every zone's map from MnM Atlas (mnmatlas.com) with named mobs, camps, vendors, trainers and more; search, floors, zoom and drag.
+- "Where am I": the app guesses your position from what you target and fight (a named or NPC pins you closely, a camp mob to its camp) and draws a circle on the map.
+- Learns as you play: mobs you meet while the app knows where you are become your own map markers.
+- Mini map on the dashboard and in the overlay that follows you.
+- Click any named (Named tab, timers, overlay, map) to see its loot with drop chances, item stats, how each item ranks for you, and what you've looted from it yourself.
+
 ## 1.1.1
 - First update delivered through the app's own Update now button.
 - From the next update on, the app confirms each update with a message and an entry in Events.

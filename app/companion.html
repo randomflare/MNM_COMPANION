@@ -237,6 +237,31 @@ a.iname:hover{color:var(--gold);text-decoration:underline}
 .updbar b{font-family:var(--serif);font-size:16px;color:var(--gold)}
 .updbar ul{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--text)}
 .updbtns{display:flex;gap:10px;align-items:center;flex:none}
+
+/* map */
+.map-wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+@media (max-width:1000px){.map-wrap{grid-template-columns:1fr}}
+.map-main h2 select{font-family:var(--sans);font-variant:normal;font-size:13px}
+.mapstage{position:relative;overflow:hidden;height:calc(100vh - 210px);min-height:360px;background:#14110e;border:1px solid var(--line);border-radius:3px;cursor:grab;touch-action:none;user-select:none}
+.mapstage.grab{cursor:grabbing}
+.mapstage.mini{height:230px;cursor:default}
+.mapstage img{user-select:none;pointer-events:none;max-width:none}
+.mk{position:absolute;transform:translate(-50%,-50%);width:16px;height:16px;border-radius:50%;background:var(--c);color:#1a1410;font:700 10px/16px var(--sans);text-align:center;box-shadow:0 0 0 1.5px rgba(20,16,12,.9);cursor:pointer;z-index:2}
+.mk.hit{box-shadow:0 0 0 2px #fff,0 0 12px 3px var(--c);z-index:4}
+.mk.sight{background:transparent;color:var(--brass);box-shadow:none;font-size:13px;text-shadow:0 0 3px #000}
+.mini .mk{width:11px;height:11px;font-size:0}
+.mkl{position:absolute;transform:translate(10px,-50%);font-size:11px;color:#f2e9d8;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap;pointer-events:none;z-index:1}
+.you-r{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #f0cf86;background:rgba(240,207,134,.16);box-shadow:0 0 18px rgba(240,207,134,.35);pointer-events:none;z-index:5}
+.you{position:absolute;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;background:#f0cf86;border:2px solid #1a1410;z-index:6;animation:youPulse 1.6s ease-in-out infinite}
+@keyframes youPulse{0%,100%{box-shadow:0 0 0 0 rgba(240,207,134,.6)}50%{box-shadow:0 0 0 8px rgba(240,207,134,0)}}
+@media (prefers-reduced-motion:reduce){.you{animation:none}}
+.mini-cap{position:absolute;left:6px;bottom:5px;font-size:11px;color:#f2e9d8;text-shadow:0 0 3px #000;z-index:7}
+.ovmap{height:170px;margin-bottom:6px}
+.where b{font-family:var(--serif);font-size:16px;color:var(--gold)}
+ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
+.maplayers label.chk{display:flex;align-items:center;gap:7px;font-size:13px;margin:3px 0}
+.maplayers .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.droptbl td{vertical-align:middle}
 </style>
 </head>
 <body>
@@ -261,6 +286,7 @@ a.iname:hover{color:var(--gold);text-decoration:underline}
     <button data-tab="level">Where to level</button>
     <button data-tab="loot">Loot &amp; Value</button>
     <button data-tab="auctions">Auctions</button>
+    <button data-tab="map">Map</button>
     <button data-tab="alerts">Alerts</button>
     <button data-tab="triggers">Triggers</button>
     <button data-tab="screen">Screen reader</button>
@@ -321,6 +347,10 @@ a.iname:hover{color:var(--gold);text-decoration:underline}
       </div>
       <div id="campList"></div>
       <div id="namedList"></div>
+    </div>
+    <div class="card" id="miniMapCard">
+      <h2>Mini map <span class="sp"></span><button class="sm" id="miniZoomOut" title="Zoom out">−</button><button class="sm" id="miniZoomIn" title="Zoom in">+</button><button class="sm" id="miniOpen">Open map</button></h2>
+      <div id="miniMap" class="mapstage mini"></div>
     </div>
     <div class="card" id="spotsCard">
       <h2>Spots for level <span id="lvlMiniL" style="color:var(--gold)"></span> <span class="sp"></span><button class="sm" id="lvlMore">More →</button></h2>
@@ -544,6 +574,27 @@ a.iname:hover{color:var(--gold);text-decoration:underline}
       <th data-pk="name">Item</th><th data-pk="med" class="r">Usual</th><th data-pk="avg" class="r">Average</th><th data-pk="min" class="r">Low</th><th data-pk="max" class="r">High</th><th data-pk="buy" class="r">WTB offers</th><th data-pk="n" class="r">Listings</th><th data-pk="c7" class="r">7 days</th><th data-pk="last" class="r">Last seen</th>
     </tr></thead><tbody></tbody></table></div>
   </div>
+</div>
+</section>
+
+<!-- ============ MAP ============ -->
+<section class="tab" id="tab-map">
+<div class="map-wrap">
+  <div class="card map-main">
+    <h2>Map <select id="mapSel"></select><select id="mapLevel"></select><span class="sp"></span>
+      <input type="search" id="mapQ" placeholder="Find an NPC, named or place" style="width:220px">
+      <button class="sm" id="mapZoomOut" title="Zoom out">−</button><button class="sm" id="mapZoomIn" title="Zoom in">+</button>
+      <button class="sm" id="mapFollow" title="Go to where you are and keep following">Find me</button></h2>
+    <div id="mapStage" class="mapstage"></div>
+    <div class="dim" id="mapCredit" style="font-size:11px;margin-top:6px"></div>
+  </div>
+  <aside class="card map-side">
+    <h2>Where you are</h2>
+    <div id="mapWhere"></div>
+    <h2 style="margin-top:12px">Show on map <span class="sp"></span><button class="sm" id="mapForget" title="Forget the spots the app learned on this map">Forget sightings</button></h2>
+    <div id="mapLayers" class="maplayers"></div>
+    <p class="help" style="margin-top:10px">The game doesn't tell anyone where you are, so this is a best guess from what you target and fight: a named or an NPC pins you down closely, a common mob only to one of its camps. The circle grows as the clues get older. Mobs you meet while the app is sure where you are become <b>your sightings</b> (◆) after you've seen them there twice.</p>
+  </aside>
 </div>
 </section>
 
@@ -888,7 +939,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1126,7 +1177,7 @@ function undoSpot(id) {
 function onMobDeath(name, t = now(), quiet = false) {
   bleedOnDeath(name); dotsOnDeath(name);
   if (!name) return;
-  if (!quiet) noteKill(name, t);
+  if (!quiet) { noteKill(name, t); noteNamedKill(name); }
   const camp = campFor(name);
   if (camp && camp.name.toLowerCase() !== name.toLowerCase()) { startSpot(camp, name, t, quiet); return; }
   const d = resolveNamed(name); if (!d) return;
@@ -1305,7 +1356,7 @@ function addDamage(src, tgt, amt, t, spell, isPet) {
     meterDirty = true;
   };
   // a mob hitting you or a groupmate
-  if (isMe(tgt)) { if (!friendly(src)) { M.hostile.add(src.toLowerCase()); if (NAMED_IDX.has(src.toLowerCase())) checkNamedFight(src, t); } took('You'); return; }
+  if (isMe(tgt)) { if (!friendly(src)) { M.hostile.add(src.toLowerCase()); if (NAMED_IDX.has(src.toLowerCase())) checkNamedFight(src, t); if (t - (mapMeleeT.get(src) || 0) > 10000) { mapMeleeT.set(src, t); mapClue('melee', src, t); } } took('You'); return; }
   if (isMobName(src) && !isMobName(tgt)) { took(tgt); return; }
   // a capitalised (named) mob hitting someone who has already been dealing damage
   if (!friendly(src) && (friendly(tgt) || ACTORS_DMG.has(tgt)) && !ACTORS_DMG.has(src)) { M.hostile.add(src.toLowerCase()); took(tgt); checkNamedFight(src, t); return; }
@@ -1316,6 +1367,7 @@ function addDamage(src, tgt, amt, t, spell, isPet) {
   if (src === 'You' && spell) dotTick(spell, tgt, amt, t);
   const f = fight();
   benchAny(t); if (src === 'You' || isPet || PETS.has(src)) benchMine(src, spell, amt, t, src !== 'You');
+  if (src === 'You' && !spell && tgt && t - (mapMeleeT.get(tgt) || 0) > 10000) { mapMeleeT.set(tgt, t); mapClue('melee', tgt, t); }
   checkNamedFight(tgt, t);
   const r = (f.by[src] = f.by[src] || { dmg: 0, hits: 0, max: 0 });
   r.dmg += amt; r.hits++; r.max = Math.max(r.max, amt); if (r.first == null) r.first = t; r.last = t;
@@ -1403,7 +1455,7 @@ function parseLine(raw, t = now()) {
         break;
       }
       case 'loot': recordLoot({ item: g.item, src: g.src, who: g.who, qty: +g.qty || 1, t }); break;
-      case 'slain': feed('kill', `☠ <b>${esc(g.tgt)}</b> slain`); onMobDeath(g.tgt, t); break;
+      case 'slain': feed('kill', `☠ <b>${esc(g.tgt)}</b> slain`); onMobDeath(g.tgt, t); mapClue('slain', g.tgt, t); break;
       case 'online': case 'offline': {
         const who = g.who || ''; const list = G().friends.map((x) => x.toLowerCase());
         if (G().friendsOnlyListed && list.length && !list.includes(who.toLowerCase())) break;
@@ -1676,6 +1728,7 @@ function recordLoot({ item, src = '', who = '', qty = 1, t = now(), quiet = fals
   const last = RECENT_LOOT.get(dk);
   if (last && last.from !== from && Math.abs(t - last.t) < 20000) { RECENT_LOOT.delete(dk); if (src) onMobDeath(src, t, quiet); return; } // same loot seen in ledger AND chat
   RECENT_LOOT.set(dk, { t, from });
+  if (src && !quiet) noteDrop(src, item);
   const v = priceOf(item); const tier = valueTier(v);
   if (mine && t >= S.start) {
     S.loots++; S.lootValue += (v || 0) * qty;
@@ -1735,7 +1788,7 @@ function valueThreshold() { const l = myLevel(); return Math.max(5, (l * l) / 2)
 function valueTier(v) { if (v == null) return ''; const th = valueThreshold(); return v >= th * 5 ? 'jackpot' : v >= th ? 'valuable' : ''; }
 const valBadge = (v, tier) => v == null ? '<span class="val unk" title="No vendor price known yet">?</span>' : `<span class="val ${tier}">${coinStr(v)}</span>`;
 
-function setZone(z) { lvlDirty = true; curZone = z; $('#zoneLbl').textContent = z ? '📍 ' + z : ''; }
+function setZone(z) { lvlDirty = true; curZone = z; $('#zoneLbl').textContent = z ? '📍 ' + z : ''; if (typeof mapZoneChanged === 'function') mapZoneChanged(); }
 
 async function pollLedger(files) {
   const ledgerFiles = files.filter((f) => /_(Character|Social)_[\d-]+\.json$/i.test(f.path));
@@ -1858,7 +1911,7 @@ function renderNamed() {
     return { x, cls, label, pct, sort: openAt };
   }).sort((a, b) => a.sort - b.sort);
   $('#namedList').innerHTML = items.map(({ x, cls, label, pct }) => `<div class="timer ${cls}"><div class="bar" style="width:${Math.min(100, pct * 100)}%"></div>
-    <div style="flex:1;min-width:0"><div class="nm">${esc(x.name)}</div><div class="sub">killed ${clock(x.killed)} · ${Math.round(x.respawn / 60e3)}m${x.varMs ? ' ±' + Math.round(x.varMs / 60e3) : ''}${x.est ? '<span class="est">estimate</span>' : ''}${x.ph ? `<span class="est" style="color:var(--blue);border-color:#2b4a6b">PH: ${esc(x.ph)}</span>` : ''}</div></div>
+    <div style="flex:1;min-width:0"><div class="nm"><a href="#" data-named="${esc(x.name)}" class="iname" title="Loot, drop chances and where it is">${esc(x.name)}</a></div><div class="sub">killed ${clock(x.killed)} · ${Math.round(x.respawn / 60e3)}m${x.varMs ? ' ±' + Math.round(x.varMs / 60e3) : ''}${x.est ? '<span class="est">estimate</span>' : ''}${x.ph ? `<span class="est" style="color:var(--blue);border-color:#2b4a6b">PH: ${esc(x.ph)}</span>` : ''}</div></div>
     <span class="tm">${label}</span>${x.undoUntil && now() < x.undoUntil ? `<button class="sm" data-nundo="${x.id}" title="That wasn't the placeholder – restore the previous timer">Undo</button>` : ''}<button class="sm upbtn" data-nup="${x.id}" title="It just respawned: save the real respawn time">It's up!</button><button class="sm" data-nrestart="${x.id}" title="Killed again now">↻</button><button class="sm" data-ndel="${x.id}" title="Dismiss">✕</button></div>`).join('');
 }
 function renderSpells() {
@@ -2188,14 +2241,14 @@ async function openOverlay() {
                   'body{padding:6px;margin:0;font-size:13px} .timer{padding:5px 8px;margin-bottom:4px} .timer .tm{font-size:17px} h3{margin:6px 0 4px;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--dim)} .ovalert{font-size:12px;padding:3px 6px;border-left:3px solid var(--gold);margin-bottom:3px;background:#1b2230}';
   OV.document.head.appendChild(st);
   OV.document.title = 'MnM Companion overlay';
-  OV.document.body.innerHTML = '<div id="ovItem" style="display:none"></div><div id="ov"></div>';
+  OV.document.body.innerHTML = '<div id="ovItem" style="display:none"></div><div id="ovMap" class="mapstage mini ovmap"></div><div id="ov"></div>';
   // clicks inside the overlay: named timer buttons and item names
   OV.document.addEventListener('pointerdown', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ovclose) { OV.document.getElementById('ovItem').style.display = 'none'; return; }
     namedAction(b.dataset);
   });
-  OV.document.addEventListener('click', (e) => { const a = e.target.closest('a[data-item]'); if (a) { e.preventDefault(); overlayItem(a.dataset.item); } else if (e.target.closest('a[href]') && !e.target.closest('a[target]')) e.preventDefault(); });
+  OV.document.addEventListener('click', (e) => { const nm = e.target.closest('a[data-named]'); if (nm) { e.preventDefault(); const box = OV.document.getElementById('ovItem'); box.innerHTML = `<div class="ovitem"><div class="ovitem-h"><b>${esc(nm.dataset.named)}</b><button class="sm" data-ovclose="1">✕</button></div>${namedInfoHtml(nm.dataset.named, true)}</div>`; box.style.display = ''; return; } const a = e.target.closest('a[data-item]'); if (a) { e.preventDefault(); overlayItem(a.dataset.item); } else if (e.target.closest('a[href]') && !e.target.closest('a[target]')) e.preventDefault(); });
   OV.addEventListener('pagehide', () => { OV = null; });
   renderOverlay();
 }
@@ -2221,7 +2274,7 @@ function renderOverlay() {
   const t = now();
   const named = NT.slice().sort((a, b) => (a.killed + a.respawn - a.varMs) - (b.killed + b.respawn - b.varMs)).slice(0, 4).map((x) => {
     const open = x.killed + x.respawn - x.varMs, left = open - t;
-    return `<div class="timer ${left <= 0 ? 'up' : left <= x.warn ? 'warn' : ''}"><span class="nm">${x.ph ? '⛺ ' : ''}${esc(x.name)}</span><span class="tm">${left > 0 ? fmtDur(left) : 'UP'}</span><span class="ovbtns"><button class="sm upbtn" data-nup="${x.id}" title="It just respawned: save the real respawn time">Up</button><button class="sm" data-nrestart="${x.id}" title="Killed again now: restart the timer">↻</button><button class="sm" data-ndel="${x.id}" title="Dismiss">✕</button></span></div>`;
+    return `<div class="timer ${left <= 0 ? 'up' : left <= x.warn ? 'warn' : ''}"><span class="nm">${x.ph ? '⛺ ' : ''}<a href="#" data-named="${esc(x.name)}" class="iname">${esc(x.name)}</a></span><span class="tm">${left > 0 ? fmtDur(left) : 'UP'}</span><span class="ovbtns"><button class="sm upbtn" data-nup="${x.id}" title="It just respawned: save the real respawn time">Up</button><button class="sm" data-nrestart="${x.id}" title="Killed again now: restart the timer">↻</button><button class="sm" data-ndel="${x.id}" title="Dismiss">✕</button></span></div>`;
   }).join('');
   const spells = ST.filter((x) => x.char === CUR && x.end - t > -5000).map((x) => {
     const left = x.end - t; return `<div class="timer ${left <= 0 ? 'up' : left <= x.warn ? 'warn' : ''}"><div class="bar" style="width:${Math.max(0, left / x.dur) * 100}%"></div><span class="nm">${esc(x.name)}</span><span class="tm">${left > 0 ? fmtDur(left) : 'DOWN'}</span></div>`;
@@ -2392,7 +2445,7 @@ function renderNamedDb() {
   const q = $('#ndbSearch').value.trim().toLowerCase();
   const rows = NAMED_DB.filter((d) => !q || d.n.toLowerCase().includes(q) || (d.z || '').toLowerCase().includes(q)).slice(0, 400);
   $('#ndbTable tbody').innerHTML = rows.map((d) => { const u = namedDef(d.n);
-    return `<tr><td>${esc(d.n)}${d.r ? ' <span class="dim">(rare)</span>' : ''}</td><td class="dim">${esc(d.z)}</td><td class="dim">${esc(d.l || '')}</td><td>${u && u.respawn ? u.respawn + ' min' : '<span class="dim">estimate</span>'}</td><td><button class="sm" data-ndbstart="${esc(d.n)}" title="Start a timer now (killed it just now)">⏱ Killed now</button></td></tr>`; }).join('');
+    return `<tr><td><a href="#" data-named="${esc(d.n)}" class="iname">${esc(d.n)}</a>${d.r ? ' <span class="dim">(rare)</span>' : ''}</td><td class="dim">${esc(d.z)}</td><td class="dim">${esc(d.l || '')}</td><td>${u && u.respawn ? u.respawn + ' min' : '<span class="dim">estimate</span>'}</td><td><button class="sm" data-ndbstart="${esc(d.n)}" title="Start a timer now (killed it just now)">⏱ Killed now</button></td></tr>`; }).join('');
 }
 
 /* ---------------------------------------------------------------- class spells (from the wiki) */
@@ -2819,6 +2872,8 @@ const canonSpell = (s) => (spFind(s, P().cls) || { r: [s] }).r[0];
 
 /* ---- target window */
 const isTargetRegion = (name) => /target/i.test(name || '');
+let mapLastTarget = { n: '', t: 0 };
+const mapMeleeT = new Map();
 function onTargetSnap(snap) {
   const lines = (snap.lines || []).map((l) => l.trim()).filter(Boolean);
   const bar = lines.find((l) => /^#TGTBAR /.test(l));
@@ -2830,6 +2885,7 @@ function onTargetSnap(snap) {
   if (!name) { TARGET = { name: '', hp: null, t, inst: null }; dotDirty = true; return; }
   const nice = name.toLowerCase().replace(/^(an?|the) /, (m) => m);            // "A CRYSTALLIZED SKELETON" -> "a crystallized skeleton"
   TARGET = { name: nice, hp, t, inst: hp != null && !isPlayer(name) ? matchInst(nice, hp, t) : null };
+  if (nice !== mapLastTarget.n || t - mapLastTarget.t > 20000) { mapLastTarget = { n: nice, t }; mapClue('target', nice, t); }
   dotDirty = true;
 }
 // Which of the same-named mobs is this? Health only goes down (a little regen allowed).
@@ -3501,7 +3557,7 @@ function wireAuctions() {
   $('#aucTremIn').onchange = (e) => { aG().trem = e.target.checked; save(); };
   $('#aucTremPctIn').onchange = (e) => { aG().tremPct = Math.max(0, Math.min(100, +e.target.value || 95)); save(); };
   for (const id of ['#aucPriceQ', '#aucPriceSrv']) $(id).oninput = $(id).onchange = () => renderAucPrices();
-  document.addEventListener('click', (e) => { const a = e.target.closest('a[data-item]'); if (a) { e.preventDefault(); aucShowItem(a.dataset.item); } });
+  document.addEventListener('click', (e) => { const a = e.target.closest('a[data-item]'); if (a) { e.preventDefault(); aucShowItem(a.dataset.item); return; } const n = e.target.closest('a[data-named]'); if (n) { e.preventDefault(); showNamed(n.dataset.named); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#aucItem').style.display = 'none'; });
   renderAucCfg();
 }
@@ -3807,12 +3863,13 @@ function renderBench() {
 const WTC_SLOT = { offhand: 'SECONDARY', ranged: 'RANGE' };
 const WTC_RES = { sv_magic: 'MR', sv_fire: 'FR', sv_cold: 'CR', sv_poison: 'PR', sv_disease: 'DR', sv_corruption: 'CORR', sv_electric: 'ER', sv_holy: 'HR' };
 async function wtcItems() {
-  if (now() - WTC.itemsAt < 24 * 3600e3 && Object.keys(AUC.stats).length > 3000 && Object.keys(PICS.icons).length) return;
+  if (now() - WTC.itemsAt < 24 * 3600e3 && Object.keys(AUC.stats).length > 3000 && Object.keys(PICS.icons).length && Object.keys(NPCX).length) return;
   try {
     const j = await (await fetch('https://worththecamp.com/api/v1/items.json')).json();
     let n = 0; const icons = {};
     for (const it of j.items || []) if (it.name && it.icon_id && !it.icon_placeholder) icons[aKey(it.name)] = [it.icon_id, String(it.url || '').replace(/^.*\/item\//, '')];
     if (Object.keys(icons).length) { PICS.icons = icons; picsSave(); }
+    buildNpcIndex(j.items || []);
     for (const it of j.items || []) {
       if (!it.slots || !it.slots.length || !it.name) continue;
       const k = aKey(it.name); if (AUC.stats[k] && AUC.stats[k].slot) continue;
@@ -4119,6 +4176,334 @@ async function doUpdate() {
   }
 }
 
+/* ---------------------------------------------------------------- map: where am I?
+   Maps and markers come from MnM Atlas (mnmatlas.com, by ocombe; map art mostly CC BY-SA 4.0, credited per
+   map). The game never says where you are, so the app works it out from what you're near:
+   - you target or fight a named → you're right by that named's marker (small circle)
+   - you target an NPC, vendor or trainer → you're by that NPC
+   - you fight a common mob → you're at one of that mob's camps (the one nearest your last position)
+   Recent clues are blended (newer and sharper ones count more), and the circle grows as they get older.
+   Every time the app is fairly sure where you are, it notes the mobs and NPCs you deal with at that spot,
+   so over time it learns where things are that the atlas doesn't list ("your sightings"). */
+const ATLAS = 'https://www.mnmatlas.com/';
+const MAPS = { list: [], byId: {}, markers: {}, loading: {}, at: 0 };
+const POS = { clues: [], est: null, mapId: '', level: '', manual: '' };
+let SIGHT = {};   // mapId → { key: { name, x, y, level, n, t } }
+try { SIGHT = JSON.parse(localStorage.getItem('mnm.sightings') || '{}'); } catch { SIGHT = {}; }
+const sightSave = () => { try { localStorage.setItem('mnm.sightings', JSON.stringify(SIGHT)); } catch {} };
+const normMob = (s) => String(s || '').toLowerCase().replace(/[’`]/g, "'").replace(/^(an?|the)\s+/, '').replace(/[^a-z' -]/g, '').replace(/\s+/g, ' ').trim();
+const stemMob = (s) => normMob(s).split(' ').map((w) => w.replace(/(ies)$/, 'y').replace(/(ves)$/, 'f').replace(/(es|s)$/, (m, a, i, all) => (all.length > 3 ? '' : m))).join(' ');
+const CAT_STYLE = {
+  'Named mob': ['#e0857f', 'N'], 'Mob camp': ['#b08a5a', '•'], Vendor: ['#d9b25f', '$'], 'Quest NPC': ['#a58ad8', '?'], 'Notable NPC': ['#9bb5ee', 'i'],
+  'Class trainer': ['#7fb77e', 'T'], Tradeskill: ['#c9a45c', 't'], Bank: ['#d9b25f', 'B'], Inn: ['#7fb77e', 'I'], Passage: ['#9d9282', '⇄'],
+  Stairs: ['#9d9282', '≡'], Ladder: ['#9d9282', 'H'], Lift: ['#9d9282', '↕'], Teleporter: ['#5fb0b0', '✦'], Dungeon: ['#9d9282', 'D'],
+  'Fishing spot': ['#4f7fe0', '~'], 'Respawn point': ['#7fb77e', '+'], Exit: ['#9d9282', '→'], 'Level connection': ['#9d9282', '⇅'],
+};
+const catStyle = (c) => CAT_STYLE[c] || ['#9d9282', '·'];
+
+async function loadMaps() {
+  if (MAPS.list.length && now() - MAPS.at < 12 * 3600e3) return;
+  try {
+    const j = await (await fetch(ATLAS + 'data/maps.json', { cache: 'no-store' })).json();
+    MAPS.list = j.maps || []; MAPS.byId = Object.fromEntries(MAPS.list.map((m) => [m.id, m])); MAPS.at = now();
+    mapZoneChanged();
+  } catch (e) { MAPS.err = String(e.message || e); }
+}
+async function loadMarkers(id) {
+  if (MAPS.markers[id] || MAPS.loading[id]) return MAPS.markers[id];
+  const m = MAPS.byId[id]; if (!m) return null;
+  MAPS.loading[id] = true;
+  try {
+    const list = await (await fetch(ATLAS + m.markersFile)).json();
+    for (const k of list) {
+      k.keys = new Set([stemMob(k.name), ...(k.mobs || []).map((x) => stemMob(x.name))].filter(Boolean));
+      k.words = stemMob(k.name + ' ' + (k.note || '') + ' ' + (k.mobs || []).map((x) => x.name).join(' '));
+    }
+    MAPS.markers[id] = list;
+  } catch { MAPS.markers[id] = []; }
+  MAPS.loading[id] = false; mapDirty = true;
+  return MAPS.markers[id];
+}
+// game zone name → atlas map id
+function mapIdForZone(zone) {
+  const z = normMob(zone); if (!z) return '';
+  const hit = MAPS.list.find((m) => normMob(m.title) === z) || MAPS.list.find((m) => m.id === z.replace(/[' ]+/g, '-')) || MAPS.list.find((m) => normMob(m.title).includes(z) || z.includes(normMob(m.title)));
+  return hit ? hit.id : '';
+}
+function mapZoneChanged() {
+  const id = mapIdForZone(curZone);
+  if (id && id !== POS.mapId) { POS.mapId = id; POS.level = ''; POS.clues = []; POS.est = null; loadMarkers(id); mapDirty = true; mapView.follow = true; }
+}
+// level (floor) settings for a map
+function levelOf(m, lvl) {
+  const L = (m.levels || []).find((x) => x.id === (lvl || m.defaultLevel)) || {};
+  return { id: L.id || '', title: L.title || '', width: L.width || m.width, height: L.height || m.height, cz: L.coordinateZoom ?? m.coordinateZoom, maxNative: L.maxNativeZoom ?? m.maxNativeZoom, minZoom: L.minZoom ?? m.minZoom ?? 0, tilePath: L.tilePath || m.tilePath, tileSize: m.tileSize || 256 };
+}
+
+/* ----- clues → position */
+function findMarkers(name, mapId) {
+  const list = MAPS.markers[mapId]; if (!list || !name) return [];
+  const k = stemMob(name); if (k.length < 3) return [];
+  const exact = list.filter((m) => m.keys.has(k));
+  if (exact.length) return exact;
+  // a camp described in words ("Grizzly bears and timber wolves") still counts for "a grizzly bear"
+  const re = new RegExp('\\b' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
+  return list.filter((m) => m.category === 'Mob camp' && re.test(m.words));
+}
+function mapClue(kind, name, t = now()) {
+  if (!POS.mapId || !name || isPlayer(name)) return;
+  const mapId = POS.mapId, k = stemMob(name);
+  let cands = findMarkers(name, mapId).map((m) => ({ x: m.x, y: m.y, level: m.level || '', r: m.category === 'Mob camp' ? 260 : m.category === 'Named mob' ? 120 : 70, src: m.name, cat: m.category }));
+  const seen = (SIGHT[mapId] || {})[k];
+  if (seen && seen.n >= 2) cands.push({ x: seen.x, y: seen.y, level: seen.level, r: 220, src: seen.name + ' (your sightings)', cat: 'Sighting' });
+  if (!cands.length) { if (POS.est && POS.est.conf >= 0.5 && now() - POS.est.t < 60000) learnSighting(mapId, name, POS.est); return; }
+  // several camps of the same mob: take the one nearest where we think we are
+  const ref = POS.est || null;
+  if (ref && cands.length > 1) cands.sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y));
+  const c = cands[0], amb = cands.length > 1 && !ref;
+  const weight = { melee: 1.5, target: 1, slain: 1.2, loot: 0.8 }[kind] || 1;
+  POS.clues.push({ ...c, t, kind, name, w: weight * (c.cat === 'Named mob' ? 2 : c.cat === 'Mob camp' ? 0.7 : 1.6) * (amb ? 0.4 : 1), alts: amb ? cands.length : 1 });
+  if (POS.clues.length > 40) POS.clues.splice(0, POS.clues.length - 40);
+  estimatePos();
+  // a mob seen while we're confident about our spot (but far from any marker for it) becomes a sighting
+  if (POS.est && POS.est.conf >= 0.6) learnSighting(mapId, name, POS.est);
+}
+function learnSighting(mapId, name, est) {
+  const k = stemMob(name); if (!k || k.length < 3) return;
+  const known = findMarkers(name, mapId).some((m) => Math.hypot(m.x - est.x, m.y - est.y) < 300);
+  if (known) return;
+  const S2 = (SIGHT[mapId] = SIGHT[mapId] || {}); const s = S2[k];
+  if (!s) S2[k] = { name: name.replace(/^(an?|the) /i, (m) => m.toLowerCase()), x: Math.round(est.x), y: Math.round(est.y), level: est.level || '', n: 1, t: now() };
+  else if (now() - s.t > 20000) { s.x = Math.round((s.x * s.n + est.x) / (s.n + 1)); s.y = Math.round((s.y * s.n + est.y) / (s.n + 1)); s.n = Math.min(s.n + 1, 50); s.t = now(); }
+  else return;
+  sightSave(); mapDirty = true;
+}
+function estimatePos() {
+  const t = now();
+  const live = POS.clues.filter((c) => t - c.t < 5 * 60000);
+  if (!live.length) { POS.est = null; mapDirty = true; return; }
+  // newest clue decides the area; older clues far from it are from before you moved
+  const newest = live[live.length - 1];
+  const near = live.filter((c) => Math.hypot(c.x - newest.x, c.y - newest.y) < 900 && (c.level || '') === (newest.level || ''));
+  let sw = 0, sx = 0, sy = 0;
+  for (const c of near) { const age = (t - c.t) / 1000, w = c.w * Math.pow(0.5, age / 45) / (c.r / 100); sw += w; sx += c.x * w; sy += c.y * w; }
+  const x = sx / sw, y = sy / sw;
+  const best = near.reduce((a, c) => (c.r < a.r ? c : a), near[0]), age = (t - newest.t) / 1000;
+  const r = Math.min(1400, best.r * (near.length > 1 ? 0.8 : 1) + age * 4);   // grows as clues age (you may have moved)
+  const conf = Math.max(0, Math.min(1, (best.cat === 'Named mob' || /NPC|Vendor|trainer|Bank|Inn/i.test(best.cat) ? 0.9 : 0.6) * (newest.alts > 1 ? 0.5 : 1) * Math.pow(0.5, age / 90)));
+  POS.est = { x, y, r, conf, level: newest.level || '', t: newest.t, why: near.slice(-4).reverse() };
+  if (POS.est.level && POS.est.level !== POS.level) POS.level = POS.est.level;
+  mapDirty = true;
+}
+
+/* ----- the map viewer (used by the Map tab, the dashboard mini map and the overlay) */
+let mapDirty = true;
+const mapView = { z: 2, cx: null, cy: null, follow: true, layers: { 'Named mob': true, 'Mob camp': true, Vendor: true, 'Quest NPC': true, 'Notable NPC': true, 'Class trainer': true, Tradeskill: true, Bank: true, Inn: true, Passage: true, Sighting: true, other: true }, q: '' };
+function mapHtml(box, opts) {
+  // box: { w, h } in CSS px; opts: { z, cx, cy, mini, mapId, level } → HTML string of positioned tiles + markers + circle
+  const m = MAPS.byId[opts.mapId]; if (!m) return '';
+  const L = levelOf(m, opts.level);
+  const zi = Math.max(L.minZoom, Math.min(L.maxNative, Math.round(opts.z)));      // tile zoom actually fetched
+  const scale = Math.pow(2, opts.z - zi);                                         // CSS scale on top of those tiles
+  const k = Math.pow(2, zi - L.cz);                                               // marker px → tile px at zi
+  const ts = L.tileSize * scale;
+  const ox = box.w / 2 - opts.cx * k * scale, oy = box.h / 2 - opts.cy * k * scale;  // screen = offset + world*k*scale
+  const maxT = Math.ceil((L.width * Math.pow(2, zi - L.cz)) / L.tileSize), maxTy = Math.ceil((L.height * Math.pow(2, zi - L.cz)) / L.tileSize);
+  const x0 = Math.max(0, Math.floor(-ox / ts)), x1 = Math.min(maxT - 1, Math.floor((box.w - ox) / ts));
+  const y0 = Math.max(0, Math.floor(-oy / ts)), y1 = Math.min(maxTy - 1, Math.floor((box.h - oy) / ts));
+  let h = '';
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+    const src = ATLAS + L.tilePath.replace('{z}', zi).replace('{x}', tx).replace('{y}', ty);
+    h += `<img src="${src}" alt="" draggable="false" style="position:absolute;left:${(ox + tx * ts).toFixed(1)}px;top:${(oy + ty * ts).toFixed(1)}px;width:${ts + 0.6}px;height:${ts + 0.6}px" onerror="this.style.visibility='hidden'">`;
+  }
+  const sx = (x) => ox + x * k * scale, sy = (y) => oy + y * k * scale, pxPer = k * scale;
+  const onLevel = (mk) => !L.id || !mk.level || mk.level === L.id;
+  const q = normMob(mapView.q);
+  if (!opts.noMarkers) {
+    for (const mk of MAPS.markers[opts.mapId] || []) {
+      if (!onLevel(mk)) continue;
+      const on = mapView.layers[mk.category] ?? mapView.layers.other; if (!on && !(q && mk.words.includes(q))) continue;
+      if (opts.mini && !/Named|Vendor|Bank|Inn|trainer/.test(mk.category)) continue;
+      const X = sx(mk.x), Y = sy(mk.y); if (X < -20 || Y < -20 || X > box.w + 20 || Y > box.h + 20) continue;
+      const [col, ch] = catStyle(mk.category), hit = q && (mk.words.includes(q) || normMob(mk.name).includes(q));
+      h += `<div class="mk${hit ? ' hit' : ''}" data-mk="${esc(mk.id)}" style="left:${X}px;top:${Y}px;--c:${col}" title="${esc(mk.name)} · ${esc(mk.category)}${mk.levels ? ' · lvl ' + mk.levels.join('–') : ''}${mk.note ? '\n' + esc(mk.note) : ''}">${ch}</div>`;
+      if (!opts.mini && (pxPer > 0.35 || hit) && /Named|Vendor|trainer|Bank|Inn|Quest/.test(mk.category)) h += `<div class="mkl" style="left:${X}px;top:${Y}px">${esc(mk.name)}</div>`;
+    }
+    if (mapView.layers.Sighting) for (const s of Object.values(SIGHT[opts.mapId] || {})) {
+      if (s.n < 2 || (L.id && s.level && s.level !== L.id)) continue;
+      const X = sx(s.x), Y = sy(s.y); if (X < -20 || Y < -20 || X > box.w + 20 || Y > box.h + 20) continue;
+      h += `<div class="mk sight" style="left:${X}px;top:${Y}px" title="${esc(s.name)}: you've seen it here ${s.n} times">◆</div>`;
+      if (!opts.mini && pxPer > 0.5) h += `<div class="mkl dim" style="left:${X}px;top:${Y}px">${esc(s.name)}</div>`;
+    }
+  }
+  const e = POS.est;
+  if (e && opts.mapId === POS.mapId && (!L.id || !e.level || e.level === L.id)) {
+    const R = Math.max(10, e.r * pxPer);
+    h += `<div class="you-r" style="left:${sx(e.x)}px;top:${sy(e.y)}px;width:${2 * R}px;height:${2 * R}px;opacity:${0.35 + 0.6 * e.conf}"></div><div class="you" style="left:${sx(e.x)}px;top:${sy(e.y)}px" title="Probably about here"></div>`;
+  }
+  return h;
+}
+function mapCenter(opts) {
+  const m = MAPS.byId[opts.mapId]; const L = levelOf(m, opts.level);
+  if (POS.est && opts.mapId === POS.mapId && (opts.follow || opts.cx == null)) return [POS.est.x, POS.est.y];
+  if (opts.cx != null) return [opts.cx, opts.cy];
+  return [L.width / 2, L.height / 2];
+}
+function fitZoom(mapId, level, w, h) { const m = MAPS.byId[mapId], L = levelOf(m, level); return Math.log2(Math.min(w / L.width, h / L.height)) + L.cz; }
+
+/* ----- Map tab */
+function renderMapTab() {
+  const tab = $('#tab-map'); if (!tab || !tab.classList.contains('on')) return;
+  const sel = $('#mapSel');
+  if (MAPS.list.length && sel.options.length !== MAPS.list.length) sel.innerHTML = MAPS.list.filter((m) => m.id !== 'world').map((m) => `<option value="${m.id}">${esc(m.title)}</option>`).join('') + '<option value="world">World</option>';
+  const id = mapView.mapId || POS.mapId || (MAPS.list.find((x) => x.id !== 'world') || {}).id; if (!id || !MAPS.byId[id]) { $('#mapStage').innerHTML = `<div class="empty" style="padding:30px">${MAPS.err ? 'Couldn\'t load the maps: ' + esc(MAPS.err) : 'Loading maps from MnM Atlas…'}</div>`; return; }
+  if (!MAPS.markers[id]) loadMarkers(id);
+  sel.value = id;
+  const m = MAPS.byId[id];
+  const lvSel = $('#mapLevel'); const levels = m.levels || [];
+  lvSel.style.display = levels.length ? '' : 'none';
+  const level = mapView.level || (id === POS.mapId && POS.level) || m.defaultLevel || '';
+  if (levels.length) { lvSel.innerHTML = levels.map((l) => `<option value="${l.id}">${esc(l.title || l.id)}</option>`).join(''); lvSel.value = level; }
+  const stage = $('#mapStage'), w = stage.clientWidth, h = stage.clientHeight;
+  if (mapView.z == null || mapView.fitFor !== id + level) { mapView.z = fitZoom(id, level, w, h); mapView.fitFor = id + level; if (!(POS.est && id === POS.mapId)) { const L = levelOf(m, level); mapView.cx = L.width / 2; mapView.cy = L.height / 2; } }
+  const [cx, cy] = mapCenter({ mapId: id, level, cx: mapView.cx, cy: mapView.cy, follow: mapView.follow && id === POS.mapId });
+  mapView.cx = cx; mapView.cy = cy;
+  stage.innerHTML = mapHtml({ w, h }, { mapId: id, level, z: mapView.z, cx, cy });
+  // side panel
+  const e = POS.est;
+  $('#mapWhere').innerHTML = id !== POS.mapId ? `<p class="help">You're in <b>${esc(curZone || 'an unknown zone')}</b>${POS.mapId ? `. <a href="#" id="mapGoMine">Show that map</a>` : ''}.</p>` : e ? `<div class="where"><b>Probably here</b> <span class="dim">within about ${Math.round(e.r / 10) * 10} map units · ${Math.round(e.conf * 100)}% sure</span></div>` +
+    `<ul class="why">${e.why.map((c) => `<li>${c.kind === 'target' ? 'You targeted' : c.kind === 'melee' ? 'You fought' : c.kind === 'slain' ? 'Killed' : 'Looted'} <b>${esc(c.name)}</b> → ${esc(c.src)}${c.alts > 1 ? ` <span class="dim">(1 of ${c.alts} spots)</span>` : ''} <span class="dim">${Math.round((now() - c.t) / 1000)}s ago</span></li>`).join('')}</ul>`
+    : '<p class="help">Target or fight something nearby (a named, a vendor or a camp mob) and the map shows where you probably are.</p>';
+  const cats = new Set((MAPS.markers[id] || []).map((k) => k.category));
+  $('#mapLayers').innerHTML = [...cats].sort().map((c) => `<label class="chk"><input type="checkbox" data-layer="${esc(c)}" ${(mapView.layers[c] ?? mapView.layers.other) ? 'checked' : ''}><span class="dot" style="background:${catStyle(c)[0]}"></span>${esc(c)}</label>`).join('') +
+    `<label class="chk"><input type="checkbox" data-layer="Sighting" ${mapView.layers.Sighting ? 'checked' : ''}><span class="dot" style="background:var(--brass)"></span>Your sightings (${Object.values(SIGHT[id] || {}).filter((s) => s.n >= 2).length})</label>`;
+  $('#mapCredit').innerHTML = `Map: <a href="${ATLAS}${id}/" target="_blank" rel="noopener">MnM Atlas</a> by ocombe${m.attribution && m.attribution.license ? ` · ${esc(m.attribution.license)}` : ''}${m.attribution && m.attribution.sourceTitle ? ` · based on ${esc(m.attribution.sourceTitle)}` : ''}`;
+  $('#mapFollow').classList.toggle('on', mapView.follow);
+  mapDirty = false;
+}
+function renderMiniMaps() {
+  const e = POS.est, id = POS.mapId;
+  const draw = (stage, z) => {
+    if (!stage) return;
+    if (!id || !MAPS.byId[id]) { stage.innerHTML = `<div class="empty" style="padding:12px">${curZone ? 'No map for ' + esc(curZone) + ' yet.' : 'Waiting for your zone…'}</div>`; return; }
+    const w = stage.clientWidth || 260, h = stage.clientHeight || 200, m = MAPS.byId[id], level = POS.level || m.defaultLevel || '';
+    const L = levelOf(m, level), zz = e ? L.cz - 1.5 + z : fitZoom(id, level, w, h);
+    const c = e ? [e.x, e.y] : [L.width / 2, L.height / 2];
+    stage.innerHTML = mapHtml({ w, h }, { mapId: id, level, z: zz, cx: c[0], cy: c[1], mini: true }) + `<div class="mini-cap">${esc(m.title)}${e ? '' : ' · target something to find yourself'}</div>`;
+  };
+  if ($('#miniMapCard') && $('#tab-dash').classList.contains('on') && !$('#miniMapCard').classList.contains('folded')) draw($('#miniMap'), G().miniZoom || 0);
+  if (OV && !OV.closed) draw(OV.document.getElementById('ovMap'), G().miniZoom || 0);
+}
+function wireMap() {
+  const stage = $('#mapStage');
+  let drag = null;
+  stage.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('.mk')) return; drag = { x: e.clientX, y: e.clientY, cx: mapView.cx, cy: mapView.cy }; stage.setPointerCapture(e.pointerId); stage.classList.add('grab'); });
+  stage.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const id = mapView.mapId || POS.mapId, m = MAPS.byId[id], L = levelOf(m, mapView.level || (id === POS.mapId && POS.level) || m.defaultLevel);
+    const per = Math.pow(2, mapView.z - L.cz);
+    mapView.cx = drag.cx - (e.clientX - drag.x) / per; mapView.cy = drag.cy - (e.clientY - drag.y) / per; mapView.follow = false; renderMapTab();
+  });
+  stage.addEventListener('pointerup', () => { drag = null; stage.classList.remove('grab'); });
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const id = mapView.mapId || POS.mapId, m = MAPS.byId[id]; if (!m) return;
+    const L = levelOf(m, mapView.level || m.defaultLevel), r = stage.getBoundingClientRect();
+    const per = Math.pow(2, mapView.z - L.cz), mx = mapView.cx + (e.clientX - r.left - r.width / 2) / per, my = mapView.cy + (e.clientY - r.top - r.height / 2) / per;
+    const nz = Math.max(L.minZoom - 1, Math.min((m.maxZoom || L.maxNative) + 1, mapView.z - Math.sign(e.deltaY) * 0.35));
+    const nper = Math.pow(2, nz - L.cz);
+    mapView.cx = mx - (e.clientX - r.left - r.width / 2) / nper; mapView.cy = my - (e.clientY - r.top - r.height / 2) / nper; mapView.z = nz; mapView.follow = false; renderMapTab();
+  }, { passive: false });
+  stage.addEventListener('click', (e) => {
+    const k = e.target.closest('.mk[data-mk]'); if (!k) return;
+    const mk = (MAPS.markers[mapView.mapId || POS.mapId] || []).find((x) => x.id === k.dataset.mk); if (!mk) return;
+    if (mk.category === 'Named mob') showNamed(mk.name);
+    else toast(`${mk.name}${mk.note ? ': ' + mk.note : ''}`, 'blue');
+  });
+  $('#mapSel').onchange = (e) => { mapView.mapId = e.target.value; mapView.level = ''; mapView.follow = e.target.value === POS.mapId; mapView.z = null; renderMapTab(); };
+  $('#mapLevel').onchange = (e) => { mapView.level = e.target.value; mapView.z = null; renderMapTab(); };
+  $('#mapFollow').onclick = () => { mapView.mapId = POS.mapId; mapView.level = ''; mapView.follow = true; renderMapTab(); };
+  $('#mapZoomIn').onclick = () => { mapView.z += 0.7; renderMapTab(); };
+  $('#mapZoomOut').onclick = () => { mapView.z -= 0.7; renderMapTab(); };
+  $('#mapQ').oninput = (e) => {
+    mapView.q = e.target.value;
+    const id = mapView.mapId || POS.mapId, q = normMob(mapView.q);
+    const hit = q.length >= 3 && (MAPS.markers[id] || []).find((k) => normMob(k.name).includes(q));
+    if (hit) { mapView.cx = hit.x; mapView.cy = hit.y; mapView.follow = false; if (hit.level) mapView.level = hit.level; }
+    renderMapTab();
+  };
+  $('#mapLayers').onchange = (e) => { const c = e.target.dataset.layer; if (!c) return; mapView.layers[c] = e.target.checked; renderMapTab(); };
+  $('#mapWhere').onclick = (e) => { if (e.target.id === 'mapGoMine') { e.preventDefault(); $('#mapFollow').click(); } };
+  $('#mapForget').onclick = () => { const id = mapView.mapId || POS.mapId; if (id && confirm('Forget your sightings on this map?')) { delete SIGHT[id]; sightSave(); renderMapTab(); } };
+  $('#miniZoomIn').onclick = () => { G().miniZoom = Math.min(4, (G().miniZoom || 0) + 0.5); save(); renderMiniMaps(); };
+  $('#miniZoomOut').onclick = () => { G().miniZoom = Math.max(-3, (G().miniZoom || 0) - 0.5); save(); renderMiniMaps(); };
+  $('#miniOpen').onclick = () => { document.querySelector('#nav button[data-tab="map"]').click(); };
+  window.addEventListener('resize', () => { mapDirty = true; });
+  loadMaps(); setInterval(loadMaps, 6 * 3600e3);
+  setInterval(() => { if (POS.est) estimatePos(); if (mapDirty || POS.est) { renderMapTab(); renderMiniMaps(); } }, 1500);
+}
+
+/* ---------------------------------------------------------------- named: loot, drop chances, stats
+   From Worth the Camp's NPC and item lists (drop rates seen by players come from MnMdb), plus what you've
+   seen drop yourself. */
+let NPCX = {};
+try { NPCX = JSON.parse(localStorage.getItem('mnm.npcx') || '{}'); } catch { NPCX = {}; }
+let MYDROPS = {};
+try { MYDROPS = JSON.parse(localStorage.getItem('mnm.mydrops') || '{}'); } catch { MYDROPS = {}; }
+const myDropsSave = () => { try { localStorage.setItem('mnm.mydrops', JSON.stringify(MYDROPS)); } catch {} };
+function buildNpcIndex(items) {
+  if (!items || !items.length) return;
+  (async () => {
+    try {
+      const j = await (await fetch('https://worththecamp.com/api/v1/npcs.json')).json();
+      const byId = new Map(items.map((it) => [it.id, it]));
+      const zones = {}; try { const z = await (await fetch('https://worththecamp.com/api/v1/zones.json')).json(); for (const x of z.zones || []) zones[x.id] = x.name; } catch {}
+      const out = {};
+      for (const n of j.npcs || []) {
+        const key = n.name.toLowerCase();
+        const drops = (n.item_ids || []).map((id) => byId.get(id)).filter(Boolean).map((it) => {
+          const o = (it.observed_drops || []).find((d) => (d.npc || '').toLowerCase() === key);
+          return [it.name, o && o.rate != null ? o.rate : null, o ? o.drops : null, o ? o.corpses : null];
+        });
+        out[key] = { n: n.name, z: zones[n.zone] || n.zone || '', l: [n.level_min, n.level_max], r: !!n.raid, u: n.url, d: drops };
+      }
+      NPCX = out; try { localStorage.setItem('mnm.npcx', JSON.stringify(NPCX)); } catch {}
+    } catch {}
+  })();
+}
+function noteDrop(mob, item) {
+  const k = (mob || '').toLowerCase(); if (!k || !(resolveNamed(mob) || NPCX[k])) return;
+  const d = (MYDROPS[k] = MYDROPS[k] || { k: 0, i: {} }); d.i[item] = (d.i[item] || 0) + 1; myDropsSave();
+}
+function noteNamedKill(mob) {
+  const k = (mob || '').toLowerCase(); if (!k || !(resolveNamed(mob) || NPCX[k])) return;
+  const d = (MYDROPS[k] = MYDROPS[k] || { k: 0, i: {} }); d.k++; myDropsSave();
+}
+function namedInfoHtml(name, compact) {
+  const k = name.toLowerCase(), n = NPCX[k], mine = MYDROPS[k], code = aCode(CUR), def = typeof namedDef === 'function' ? namedDef(name) : null;
+  const rows = new Map();
+  for (const [item, rate, drops, corpses] of (n && n.d) || []) rows.set(item.toLowerCase(), { item, rate, drops, corpses, mine: 0 });
+  if (mine) for (const [item, c] of Object.entries(mine.i)) { const r = rows.get(item.toLowerCase()) || { item, rate: null }; r.mine = c; rows.set(item.toLowerCase(), r); }
+  const list = [...rows.values()].sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || b.mine - a.mine);
+  const marker = POS.mapId && (MAPS.markers[POS.mapId] || []).find((m) => m.category === 'Named mob' && normMob(m.name) === normMob(name));
+  const head = `<div class="dim" style="font-size:12px;margin-bottom:6px">${n ? `${esc(n.z)} · level ${n.l[0] === n.l[1] ? n.l[0] : n.l.join('–')}${n.r ? ' · raid' : ''}` : 'Not in the Worth the Camp NPC list yet.'}${def && def.respawn ? ` · respawn about ${def.respawn} min` : ''}${mine ? ` · you've killed it ${mine.k}×` : ''}</div>`;
+  if (!list.length) return head + '<div class="empty">No known drops yet. They\'ll show here as you loot it.</div>';
+  return head + `<table class="ed droptbl"><thead><tr><th>Item</th><th class="r" title="Drop rate seen by players (MnMdb)">Drop</th>${compact ? '' : '<th>Stats</th>'}<th class="r" title="Times you've looted it">You</th></tr></thead><tbody>${list.map((r) => {
+    const st = AUC.stats[aKey(r.item)], usable = st && code && aucUsable(st, code), pct = usable ? aucPct(st, code) : null, typ = aucTypical(r.item, 'T');
+    return `<tr><td>${PICS.icons[aKey(r.item)] ? `<img src="https://worththecamp.com/icons/${encodeURIComponent(PICS.icons[aKey(r.item)][0])}.png" alt="" width="20" height="20" style="vertical-align:middle;margin-right:5px;image-rendering:pixelated">` : ''}<a href="#" data-item="${esc(r.item)}" class="iname">${esc(r.item)}</a>${usable && pct != null ? ` <span class="val ${pct >= 80 ? 'valuable' : ''}" title="How it ranks for ${esc(CUR)} (100 = best known for that slot)">${pct}</span>` : ''}${typ ? ` <span class="dim" style="font-size:11px">~${coinStr(typ.m)}</span>` : ''}</td>
+      <td class="r">${r.rate != null ? `<b>${Math.round(r.rate * 1000) / 10}%</b>${r.corpses ? `<div class="dim" style="font-size:10px">${r.drops} of ${r.corpses} kills</div>` : ''}` : mine && mine.k >= 3 ? `<b>${Math.round((100 * (r.mine || 0)) / mine.k)}%</b><div class="dim" style="font-size:10px">your ${mine.k} kills</div>` : '<span class="dim" title="No drop rate recorded yet">?</span>'}</td>
+      ${compact ? '' : `<td class="dim" style="font-size:11.5px">${esc(aucStatLine(st))}</td>`}<td class="r">${r.mine || '<span class="dim">–</span>'}</td></tr>`;
+  }).join('')}</tbody></table>` + (marker ? `<button class="sm" data-showmap="${esc(name)}" style="margin-top:8px">Show on map</button>` : '') +
+    `<div class="dim" style="font-size:10.5px;margin-top:6px">Drops: <a href="https://worththecamp.com" target="_blank" rel="noopener">Worth the Camp</a> (rates seen by players: MnMdb) and your own loot.</div>`;
+}
+function showNamed(name) {
+  const box = $('#aucItem'); box.style.display = '';
+  box.innerHTML = `<h2>${esc(name)} <span class="sp"></span><button class="sm" id="aucItemClose">✕</button></h2>${namedInfoHtml(name)}`;
+  $('#aucItemClose').onclick = () => { box.style.display = 'none'; };
+  const b = box.querySelector('[data-showmap]');
+  if (b) b.onclick = () => { const mk = (MAPS.markers[POS.mapId] || []).find((m) => m.category === 'Named mob' && normMob(m.name) === normMob(name)); if (!mk) return; mapView.mapId = POS.mapId; mapView.cx = mk.x; mapView.cy = mk.y; mapView.follow = false; mapView.q = mk.name; $('#mapQ').value = mk.name; if (mk.level) mapView.level = mk.level; box.style.display = 'none'; document.querySelector('#nav button[data-tab="map"]').click(); };
+}
+
 /* ---------------------------------------------------------------- events */
 function wire() {
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $$('#nav button').forEach((x) => x.classList.toggle('on', x === b)); $$('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab)); if (b.dataset.tab === 'screen') loadOcr(); if (b.dataset.tab === 'loot') { lootDirty = priceDirty = true; renderLootTab(); } if (b.dataset.tab === 'level') { lvlDirty = true; renderLevelTab(); } if (b.dataset.tab === 'spells') renderSpellBook(); };
@@ -4225,6 +4610,7 @@ function wire() {
   startAuctions();
   startWtc();
   wireDash();
+  wireMap();
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };
   setTimeout(checkUpdate, 8000); setInterval(checkUpdate, 6 * 3600e3);
