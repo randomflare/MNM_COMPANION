@@ -1,0 +1,5 @@
+dist/
+profiles.json
+profiles.json.bak
+ocr.json
+CombatLogs/
