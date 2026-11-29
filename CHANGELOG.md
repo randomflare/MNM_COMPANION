@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.3
+- Version button at the top right: shows your version, click it to check for updates. It turns gold and says "Update to …" when a new version is out.
+- The app now checks for updates every hour (was every 6 hours).
+
 ## 1.2.2
 - Fixed: the app could think you were still in an old zone (e.g. Night Harbor while in Glass Flats). It now reads your zone from Player.log properly, and no longer takes it from groupmates' events.
 - Map: mobs the atlas doesn't list are matched to the named they're placeholders for, or roughly to the area of similar mobs.

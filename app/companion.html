@@ -263,6 +263,8 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .maplayers label.chk{display:flex;align-items:center;gap:7px;font-size:13px;margin:3px 0}
 .maplayers .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
 .droptbl td{vertical-align:middle}
+.verbtn{font-size:12px;padding:3px 10px;color:var(--dim);background:transparent}
+.verbtn.new{color:#1d160a;background:var(--brass);border-color:var(--brass);font-weight:600}
 </style>
 </head>
 <body>
@@ -280,6 +282,7 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
   <button id="audioGate">🔇 Click to enable sound</button>
   <button id="muteBtn" title="Mute all sounds">🔊</button>
   <button id="ovBtn" title="Pop out an always-on-top mini window with timers, mez bars and alerts">⧉ Overlay</button>
+  <button id="verBtn" class="verbtn" title="Check for updates"></button>
   <nav id="nav">
     <button data-tab="dash" class="on">Dashboard</button>
     <button data-tab="spells">Spells</button>
@@ -940,7 +943,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.2.2';
+const APP_VERSION = '1.2.3';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -4183,6 +4186,10 @@ async function checkUpdate(manual) {
 function renderUpdate(manual) {
   const st = $('#updState');
   const has = UPD.latest && verNewer(UPD.latest.version, APP_VERSION);
+  const vb = $('#verBtn');
+  if (vb) { vb.textContent = has ? `Update to ${UPD.latest.version}` : `v${APP_VERSION}`; vb.classList.toggle('new', !!has); vb.title = has ? 'A new version is ready: click to see it' : UPD.err ? `Couldn't check for updates: ${UPD.err}. Click to try again.` : `You have the newest version${UPD.checked ? ' (checked ' + new Date(UPD.checked).toLocaleTimeString() + ')' : ''}. Click to check again.`; }
+  if (manual && !has && !UPD.err) toast(`You have the newest version (${APP_VERSION})`, 'green');
+  if (manual && UPD.err) toast(`Couldn't check for updates: ${UPD.err}`, 'red');
   if (st) st.textContent = UPD.err ? `Couldn't check: ${UPD.err}` : has ? `Version ${UPD.latest.version} is available.` : UPD.checked ? `You have the newest version (${APP_VERSION}). Checked ${new Date(UPD.checked).toLocaleTimeString()}.` : '';
   const b = $('#updBanner');
   if (!has || (G().updSkip === UPD.latest.version && !manual)) { b.style.display = 'none'; return; }
@@ -4683,7 +4690,8 @@ function wire() {
   wireMap();
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };
-  setTimeout(checkUpdate, 8000); setInterval(checkUpdate, 6 * 3600e3);
+  setTimeout(checkUpdate, 8000); setInterval(checkUpdate, 3600e3);
+  $('#verBtn').onclick = () => { $('#verBtn').textContent = 'Checking…'; checkUpdate(true); };
   // just updated: say so once
   try { const u = localStorage.getItem('mnm.updatedTo'); if (u) { localStorage.removeItem('mnm.updatedTo'); if (u === APP_VERSION) { toast(`Updated to MnM Companion ${APP_VERSION}`, 'green'); feed('alert', `⬆️ Updated to <b>MnM Companion ${APP_VERSION}</b>`); } } } catch {}
   $('#appQuit').onclick = async () => { if (!confirm('Quit MnM Companion? Timers, alerts and the screen reader stop until you open it again.')) return; try { await fetch(HELPER + '/api/quit'); } catch {} document.body.innerHTML = '<p style="padding:40px;font:16px var(--serif)">MnM Companion has stopped. Open it again from the Start menu or desktop shortcut.</p>'; setTimeout(() => window.close(), 1500); };
