@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2
+- Fixed: the app could think you were still in an old zone (e.g. Night Harbor while in Glass Flats). It now reads your zone from Player.log properly, and no longer takes it from groupmates' events.
+- Map: mobs the atlas doesn't list are matched to the named they're placeholders for, or roughly to the area of similar mobs.
+- Map: right-click where you are to tell the app; mobs it couldn't place get marked there and remembered.
+- Map: Find me now says why when it can't place you yet, and the side panel lists the mobs that aren't on the map.
+
 ## 1.2.1
 - Targeting a named whose timer is still running ends the timer: it's up. The time since the kill becomes its respawn time, and the app keeps the shortest time seen, so the timer gets more accurate every camp.
 

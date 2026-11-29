@@ -8,7 +8,7 @@
 param([switch]$Silent, [string]$ImportFrom = '')
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.2.1'
+$Version = '1.2.2'
 $Here    = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Src     = Join-Path $Here 'app'
 $Dest    = Join-Path $env:LOCALAPPDATA 'Programs\MnM Companion'

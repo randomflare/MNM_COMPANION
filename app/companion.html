@@ -259,6 +259,7 @@ a.iname:hover{color:var(--gold);text-decoration:underline}
 .ovmap{height:170px;margin-bottom:6px}
 .where b{font-family:var(--serif);font-size:16px;color:var(--gold)}
 ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
+.unplaced{margin-top:10px;padding:8px 10px;border:1px dashed var(--line);border-radius:3px;font-size:13px}
 .maplayers label.chk{display:flex;align-items:center;gap:7px;font-size:13px;margin:3px 0}
 .maplayers .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
 .droptbl td{vertical-align:middle}
@@ -584,7 +585,7 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
     <h2>Map <select id="mapSel"></select><select id="mapLevel"></select><span class="sp"></span>
       <input type="search" id="mapQ" placeholder="Find an NPC, named or place" style="width:220px">
       <button class="sm" id="mapZoomOut" title="Zoom out">−</button><button class="sm" id="mapZoomIn" title="Zoom in">+</button>
-      <button class="sm" id="mapFollow" title="Go to where you are and keep following">Find me</button></h2>
+      <button class="sm" id="mapFollow" title="Go to where you are and keep following. Right-click the map to say where you are.">Find me</button></h2>
     <div id="mapStage" class="mapstage"></div>
     <div class="dim" id="mapCredit" style="font-size:11px;margin-top:6px"></div>
   </div>
@@ -939,7 +940,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.2.2';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1665,15 +1666,18 @@ function onOcrSnap2(snap) {
 const LED = {};          // path -> { mtime, seen:Set }
 let charFiles = {};      // char -> latest mtime
 let curZone = '';
+let ZONE_SRC = '', ZONE_T = 0;
 const LED_LOG = [];
 function evKey(ev) { return [ev.f01, ev.f04, ev.f02, ev.f03].join('|'); }
 function handleLedgerEvent(ev, isSocial, quiet, fileChar) {
   const t = Date.parse(ev.f04) || now();
   let p = {}; try { p = JSON.parse(ev.f03 || '{}'); } catch {}
   const z = b64((ev.f05 || '').replace(/^zone_/, ''));
-  if (clean(z) && z) { const zn = zoneName(z); if (!quiet && zn !== curZone) setZone(zn); else if (quiet) curZoneHist = zn; }
   const actor = (ev.f07 || '').trim();                         // who did it (you or a party member)
   const mine = !actor || actor.toLowerCase() === (fileChar || '').toLowerCase();
+  // where you are: Player.log's "Start zoning process" is the authority. The ledger's zone is only a fallback,
+  // and only from your own events (the Social file also carries groupmates' events in other zones).
+  if (clean(z) && z && mine && !isSocial && ZONE_SRC !== 'log' && t >= ZONE_T) { const zn = zoneName(z); ZONE_T = t; if (!quiet && zn !== curZone) setZone(zn); else if (quiet) curZoneHist = zn; }
   const lines = [];
   const kind = b64(p.d63 || '');
   if (/^Party/i.test(kind)) {
@@ -1848,16 +1852,25 @@ async function pollPlayerLog(files) {
   const f = files.find((x) => /(^|[\\/])Player\.log$/i.test(x.path));
   if (!f) { setChip('chLog', 'warn', 'player.log: not found'); return; }
   setChip('chLog', 'ok', 'player.log ✓');
-  if (PL.path !== f.path || f.size < PL.off) { PL.path = f.path; PL.off = Math.max(0, f.size - 256 * 1024); PL.first = true; }
-  if (f.size === PL.off) return;
+  // Windows doesn't update the listed size of a file the game is still writing (it reads 0), so ask the
+  // helper for the real size and read from where we left off whatever the listing says.
   try {
+    if (PL.path !== f.path || PL.off < 0) {
+      const h = await fetch(HELPER + `/api/read?p=${encodeURIComponent(f.path)}&from=0&max=1`);
+      const size = +h.headers.get('X-File-Size') || f.size || 0;
+      PL.path = f.path; PL.off = Math.max(0, size - 512 * 1024); PL.first = true;
+    }
     const r = await fetch(HELPER + `/api/read?p=${encodeURIComponent(f.path)}&from=${PL.off}&max=${2 * 1024 * 1024}`);
-    const text = await r.text(); PL.off = +r.headers.get('X-Read-To') || f.size;
+    const size = +r.headers.get('X-File-Size');
+    if (size && size < PL.off) { PL.off = -1; return; }          // the game started a new log
+    const text = await r.text(); const to = +r.headers.get('X-Read-To');
+    if (!text.length || !to || to <= PL.off) { PL.first = false; return; }
+    PL.off = to;
     const chunk = PL.buf + text; const parts = chunk.split(/\r?\n/); PL.buf = parts.pop();
     for (const l of parts) {
       if (!l.trim()) continue;
       const zm = /Start zoning process to (\S+)/.exec(l);
-      if (zm) { setZone(zoneName(zm[1])); if (!PL.first) runTriggers('[ZONE] ' + zoneName(zm[1]), false); }
+      if (zm) { ZONE_SRC = 'log'; setZone(zoneName(zm[1])); if (!PL.first) runTriggers('[ZONE] ' + zoneName(zm[1]), false); }
       PL.lines.push(l);
       if (!PL.first) { const r2 = parseLine(l); runTriggers(l, false); }
     }
@@ -4208,7 +4221,7 @@ async function doUpdate() {
    so over time it learns where things are that the atlas doesn't list ("your sightings"). */
 const ATLAS = 'https://www.mnmatlas.com/';
 const MAPS = { list: [], byId: {}, markers: {}, loading: {}, at: 0 };
-const POS = { clues: [], est: null, mapId: '', level: '', manual: '' };
+const POS = { clues: [], est: null, mapId: '', level: '', manual: '', unplaced: [] };
 let SIGHT = {};   // mapId → { key: { name, x, y, level, n, t } }
 try { SIGHT = JSON.parse(localStorage.getItem('mnm.sightings') || '{}'); } catch { SIGHT = {}; }
 const sightSave = () => { try { localStorage.setItem('mnm.sightings', JSON.stringify(SIGHT)); } catch {} };
@@ -4247,8 +4260,9 @@ async function loadMarkers(id) {
 }
 // game zone name → atlas map id
 function mapIdForZone(zone) {
-  const z = normMob(zone); if (!z) return '';
-  const hit = MAPS.list.find((m) => normMob(m.title) === z) || MAPS.list.find((m) => m.id === z.replace(/[' ]+/g, '-')) || MAPS.list.find((m) => normMob(m.title).includes(z) || z.includes(normMob(m.title)));
+  const flat = (x) => String(x || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z]/g, '');
+  const z = flat(zone); if (!z) return '';
+  const hit = MAPS.list.find((m) => flat(m.title) === z || flat(m.id) === z) || MAPS.list.find((m) => m.id !== 'world' && (flat(m.title).includes(z) || z.includes(flat(m.title))));
   return hit ? hit.id : '';
 }
 function mapZoneChanged() {
@@ -4269,21 +4283,33 @@ function findMarkers(name, mapId) {
   if (exact.length) return exact;
   // a camp described in words ("Grizzly bears and timber wolves") still counts for "a grizzly bear"
   const re = new RegExp('\\b' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
-  return list.filter((m) => m.category === 'Mob camp' && re.test(m.words));
+  const camps = list.filter((m) => (m.category === 'Mob camp' && re.test(m.words)) || (m.category === 'Named mob' && re.test(m.words)));   // camps, or a named whose note names it ("placeholder is a charred tracker")
+  if (camps.length) return camps;
+  // last resort, a rough area: markers that mention the mob's distinctive word ("charred" ranger → the charred trackers' tower)
+  const words = k.split(' ').filter((w) => w.length >= 5 && !/^(young|small|large|greater|lesser|elder|ancient|guard|soldier|warrior|scout|ranger|hunter|giant|corrupted)$/.test(w));
+  if (!words.length) return [];
+  const wr = new RegExp('\\b(' + words.join('|') + ')\\b');
+  return list.filter((m) => /Mob camp|Named mob/.test(m.category) && wr.test(m.words)).map((m) => Object.assign(Object.create(m), { weak: true }));
 }
 function mapClue(kind, name, t = now()) {
   if (!POS.mapId || !name || isPlayer(name)) return;
   const mapId = POS.mapId, k = stemMob(name);
-  let cands = findMarkers(name, mapId).map((m) => ({ x: m.x, y: m.y, level: m.level || '', r: m.category === 'Mob camp' ? 260 : m.category === 'Named mob' ? 120 : 70, src: m.name, cat: m.category }));
+  let cands = findMarkers(name, mapId).map((m) => ({ x: m.x, y: m.y, level: m.level || '', r: m.weak ? 650 : m.category === 'Mob camp' ? 260 : m.category === 'Named mob' && stemMob(m.name) !== k ? 300 : m.category === 'Named mob' ? 120 : 70, src: m.weak ? `near ${m.name} (same kind of mob)` : stemMob(m.name) !== k && m.category === 'Named mob' ? `${m.name}'s spot (its placeholder)` : m.name, cat: m.weak ? 'Area' : m.category, weak: !!m.weak }));
   const seen = (SIGHT[mapId] || {})[k];
   if (seen && seen.n >= 2) cands.push({ x: seen.x, y: seen.y, level: seen.level, r: 220, src: seen.name + ' (your sightings)', cat: 'Sighting' });
-  if (!cands.length) { if (POS.est && POS.est.conf >= 0.5 && now() - POS.est.t < 60000) learnSighting(mapId, name, POS.est); return; }
+  if (!cands.length) {
+    // not on the atlas: remember it, so you can place it (right-click "I'm here") and the app learns it
+    POS.unplaced = POS.unplaced.filter((u) => stemMob(u.name) !== k).concat([{ name, t, kind }]).slice(-6); mapDirty = true;
+    if (POS.est && POS.est.conf >= 0.5 && now() - POS.est.t < 60000) learnSighting(mapId, name, POS.est);
+    return;
+  }
   // several camps of the same mob: take the one nearest where we think we are
   const ref = POS.est || null;
   if (ref && cands.length > 1) cands.sort((a, b) => Math.hypot(a.x - ref.x, a.y - ref.y) - Math.hypot(b.x - ref.x, b.y - ref.y));
   const c = cands[0], amb = cands.length > 1 && !ref;
   const weight = { melee: 1.5, target: 1, slain: 1.2, loot: 0.8 }[kind] || 1;
-  POS.clues.push({ ...c, t, kind, name, w: weight * (c.cat === 'Named mob' ? 2 : c.cat === 'Mob camp' ? 0.7 : 1.6) * (amb ? 0.4 : 1), alts: amb ? cands.length : 1 });
+  POS.clues.push({ ...c, t, kind, name, w: weight * (c.weak ? 0.3 : c.cat === 'Named mob' ? 2 : c.cat === 'Mob camp' ? 0.7 : 1.6) * (amb ? 0.4 : 1), alts: amb ? cands.length : 1 });
+  if (c.weak) POS.unplaced = POS.unplaced.filter((u) => stemMob(u.name) !== k).concat([{ name, t, kind }]).slice(-6);
   if (POS.clues.length > 40) POS.clues.splice(0, POS.clues.length - 40);
   estimatePos();
   // a mob seen while we're confident about our spot (but far from any marker for it) becomes a sighting
@@ -4311,7 +4337,7 @@ function estimatePos() {
   const x = sx / sw, y = sy / sw;
   const best = near.reduce((a, c) => (c.r < a.r ? c : a), near[0]), age = (t - newest.t) / 1000;
   const r = Math.min(1400, best.r * (near.length > 1 ? 0.8 : 1) + age * 4);   // grows as clues age (you may have moved)
-  const conf = Math.max(0, Math.min(1, (best.cat === 'Named mob' || /NPC|Vendor|trainer|Bank|Inn/i.test(best.cat) ? 0.9 : 0.6) * (newest.alts > 1 ? 0.5 : 1) * Math.pow(0.5, age / 90)));
+  const conf = Math.max(0, Math.min(1, (best.cat === 'Area' ? 0.25 : best.cat === 'You' ? 0.97 : best.cat === 'Named mob' || /NPC|Vendor|trainer|Bank|Inn/i.test(best.cat) ? 0.9 : 0.6) * (newest.alts > 1 ? 0.5 : 1) * Math.pow(0.5, age / 90)));
   POS.est = { x, y, r, conf, level: newest.level || '', t: newest.t, why: near.slice(-4).reverse() };
   if (POS.est.level && POS.est.level !== POS.level) POS.level = POS.est.level;
   mapDirty = true;
@@ -4394,7 +4420,9 @@ function renderMapTab() {
   const e = POS.est;
   $('#mapWhere').innerHTML = id !== POS.mapId ? `<p class="help">You're in <b>${esc(curZone || 'an unknown zone')}</b>${POS.mapId ? `. <a href="#" id="mapGoMine">Show that map</a>` : ''}.</p>` : e ? `<div class="where"><b>Probably here</b> <span class="dim">within about ${Math.round(e.r / 10) * 10} map units · ${Math.round(e.conf * 100)}% sure</span></div>` +
     `<ul class="why">${e.why.map((c) => `<li>${c.kind === 'target' ? 'You targeted' : c.kind === 'melee' ? 'You fought' : c.kind === 'slain' ? 'Killed' : 'Looted'} <b>${esc(c.name)}</b> → ${esc(c.src)}${c.alts > 1 ? ` <span class="dim">(1 of ${c.alts} spots)</span>` : ''} <span class="dim">${Math.round((now() - c.t) / 1000)}s ago</span></li>`).join('')}</ul>`
-    : '<p class="help">Target or fight something nearby (a named, a vendor or a camp mob) and the map shows where you probably are.</p>';
+    : '<p class="help">Not sure yet. Target a named, a vendor or an NPC, or fight a mob that has a camp on this map. Or right-click the map where you are.</p>';
+  const un = id === POS.mapId ? POS.unplaced.filter((u) => now() - u.t < 10 * 60000) : [];
+  if (un.length) $('#mapWhere').innerHTML += `<div class="unplaced"><b>Not on this map yet:</b> ${un.map((u) => { const n = NPCX[u.name.toLowerCase()]; return `${esc(u.name)}${n ? ` <span class="dim">(${esc(n.z)}, ${n.l[0] === n.l[1] ? n.l[0] : n.l.join('–')})</span>` : ''}`; }).join(', ')}.<div class="dim" style="font-size:12px;margin-top:3px">Right-click the map where you are: the app places these mobs there and remembers them.</div></div>`;
   const cats = new Set((MAPS.markers[id] || []).map((k) => k.category));
   $('#mapLayers').innerHTML = [...cats].sort().map((c) => `<label class="chk"><input type="checkbox" data-layer="${esc(c)}" ${(mapView.layers[c] ?? mapView.layers.other) ? 'checked' : ''}><span class="dot" style="background:${catStyle(c)[0]}"></span>${esc(c)}</label>`).join('') +
     `<label class="chk"><input type="checkbox" data-layer="Sighting" ${mapView.layers.Sighting ? 'checked' : ''}><span class="dot" style="background:var(--brass)"></span>Your sightings (${Object.values(SIGHT[id] || {}).filter((s) => s.n >= 2).length})</label>`;
@@ -4443,7 +4471,28 @@ function wireMap() {
   });
   $('#mapSel').onchange = (e) => { mapView.mapId = e.target.value; mapView.level = ''; mapView.follow = e.target.value === POS.mapId; mapView.z = null; renderMapTab(); };
   $('#mapLevel').onchange = (e) => { mapView.level = e.target.value; mapView.z = null; renderMapTab(); };
-  $('#mapFollow').onclick = () => { mapView.mapId = POS.mapId; mapView.level = ''; mapView.follow = true; renderMapTab(); };
+  $('#mapFollow').onclick = () => {
+    mapView.mapId = POS.mapId; mapView.level = ''; mapView.follow = true;
+    if (!POS.mapId) toast(curZone ? `There's no map for ${curZone} on MnM Atlas yet` : 'The app doesn\'t know your zone yet: zone once, or wait for Player.log', 'red');
+    else if (!POS.est) { mapView.z = null; toast('Not sure where you are yet: target a named, an NPC or a camp mob, or right-click the map where you are', 'blue'); }
+    else { const m = MAPS.byId[POS.mapId], L = levelOf(m, POS.level || m.defaultLevel); mapView.z = Math.max(mapView.z ?? 0, L.cz - 1); }
+    renderMapTab();
+  };
+  // right-click: "I'm here" — pins you, and places any recent mobs the atlas doesn't know at this spot
+  stage.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const id = mapView.mapId || POS.mapId, m = MAPS.byId[id]; if (!m) return;
+    if (id !== POS.mapId) { POS.mapId = id; POS.clues = []; }
+    const level = mapView.level || m.defaultLevel || '', L = levelOf(m, level), r = stage.getBoundingClientRect(), per = Math.pow(2, mapView.z - L.cz);
+    const x = mapView.cx + (e.clientX - r.left - r.width / 2) / per, y = mapView.cy + (e.clientY - r.top - r.height / 2) / per, t = now();
+    POS.clues.push({ x, y, level: L.id || '', r: 60, src: 'you marked it on the map', cat: 'You', t, kind: 'manual', name: 'You', w: 6, alts: 1 });
+    estimatePos();
+    let taught = 0;
+    for (const u of POS.unplaced.filter((u) => t - u.t < 5 * 60000)) { const k = stemMob(u.name); const S2 = (SIGHT[id] = SIGHT[id] || {}); const sgt = S2[k]; if (!sgt) S2[k] = { name: u.name, x: Math.round(x), y: Math.round(y), level: L.id || '', n: 2, t }; else { sgt.x = Math.round((sgt.x * sgt.n + x) / (sgt.n + 1)); sgt.y = Math.round((sgt.y * sgt.n + y) / (sgt.n + 1)); sgt.n++; sgt.t = t; } taught++; }
+    if (taught) { POS.unplaced = []; sightSave(); }
+    mapView.follow = true; toast(taught ? `Got it: you're here, and ${taught} mob${taught > 1 ? 's' : ''} now marked here` : 'Got it: you\'re here', 'green');
+    renderMapTab(); renderMiniMaps();
+  });
   $('#mapZoomIn').onclick = () => { mapView.z += 0.7; renderMapTab(); };
   $('#mapZoomOut').onclick = () => { mapView.z -= 0.7; renderMapTab(); };
   $('#mapQ').oninput = (e) => {
