@@ -1,0 +1,31 @@
+# Publishes a release whenever a version tag (v1.2.0 etc.) is pushed:
+# builds the setup zip, takes that version's notes from CHANGELOG.md, adds the SHA-256
+# the app's updater checks, and attaches the zip. The apps out there see it within hours.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the setup zip
+        run: python3 tools/build_release.py | tee build.txt
+      - name: Write the release notes
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          awk -v v="## $VER" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "**Install:** download **MnM-Companion-$VER-Setup.zip** below, unzip it and run **Setup.cmd** (if Windows says \"Windows protected your PC\": More info › Run anyway). Already have it? Press **Update now** in the app."
+            echo
+            grep '^SHA256:' build.txt
+          } >> notes.md
+          cat notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "MnM Companion ${GITHUB_REF_NAME#v}" --notes-file notes.md
