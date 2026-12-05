@@ -265,6 +265,11 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .droptbl td{vertical-align:middle}
 .verbtn{font-size:12px;padding:3px 10px;color:var(--dim);background:transparent}
 .verbtn.new{color:#1d160a;background:var(--brass);border-color:var(--brass);font-weight:600}
+.tickbar{height:4px;margin:-3px 0 6px;background:var(--well);border-radius:2px;overflow:hidden;border:1px solid #2b261f}
+.tickbar div{height:100%;width:0;background:linear-gradient(90deg,#8a6d33,#f0cf86);animation:tickFill 6s linear infinite}
+.tickbar.stale div{opacity:.4}
+@keyframes tickFill{from{width:0}to{width:100%}}
+@media (prefers-reduced-motion:reduce){.tickbar div{animation-play-state:paused}}
 </style>
 </head>
 <body>
@@ -943,7 +948,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.2.4';
+const APP_VERSION = '1.3.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -2738,6 +2743,7 @@ function onStatsSnap(snap) {
   for (const k of ['hp', 'mana', 'end', 'wt']) if (r[k]) statAccept(k, r[k]);
   if (r.xp != null) onXpBar(r.xp, t);
   STAT.t = t;
+  tickObserve(t);
   STAT.hist.push({ t, hp: STAT.hp && STAT.hp[0], mana: STAT.mana && STAT.mana[0] });
   while (STAT.hist.length && STAT.hist[0].t < t - 60000) STAT.hist.shift();
   const g = G();
@@ -2784,10 +2790,48 @@ function onXpBar(raw, t) {
   }
   statAlarm('dingSoon', pct >= 97, pct < 90, { lvl: lvl + 1 }, 'green');
 }
+/* ---- regen ticks (like EverQuest's tick bar)
+   Health, mana and endurance come back in "ticks". Each time the Mini Stats window shows a small rise,
+   that's a tick: the app learns how far apart they are and how much each one gives, and runs a slim bar
+   under Health that fills up to the next tick. Big jumps (heals, potions) don't count. */
+const TICK = { last: 0, synced: 0, ivs: [], prev: null, hp: [], mana: [], end: [] };
+const med = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+const tickPeriod = () => { const iv = TICK.ivs.filter((x) => x >= 2500 && x <= 12000); return iv.length >= 2 ? med(iv) : 6000; };
+function tickObserve(t) {
+  const cur = { hp: STAT.hp && STAT.hp[0], mana: STAT.mana && STAT.mana[0], end: STAT.end && STAT.end[0] };
+  const p = TICK.prev; TICK.prev = { ...cur, t };
+  if (!p) return;
+  const ups = [];
+  for (const k of ['hp', 'mana', 'end']) {
+    const d = cur[k] - p[k]; if (!(d > 0) || !isFinite(d)) continue;
+    const arr = TICK[k], m = arr.length >= 3 ? med(arr) : 0, max = STAT[k] && STAT[k][1] || 0;
+    if (m ? d <= m * 3 + 3 : d <= Math.max(5, max * 0.12)) ups.push([k, d]);    // a heal or potion is a big jump: not a tick
+  }
+  if (!ups.length) return;
+  const tt = t - 200;                          // the change happened since the last read (~0.4 s ago)
+  if (TICK.last && tt - TICK.last < 2000) return;    // the same tick seen in a second read
+  if (TICK.last) {
+    const P0 = tickPeriod(), iv = tt - TICK.last, n = Math.max(1, Math.round(iv / P0));
+    if (iv < 30000 && Math.abs(iv / n - P0) < P0 * 0.25) TICK.ivs.push(iv / n);   // a gap of several ticks (bar was full) still counts
+    if (TICK.ivs.length > 20) TICK.ivs.shift();
+  }
+  for (const [k, d] of ups) { TICK[k].push(d); if (TICK[k].length > 12) TICK[k].shift(); }
+  TICK.last = tt; TICK.synced = tt; statsDirty = true;
+}
+function tickBarHtml() {
+  if (!TICK.last) return '';
+  const P0 = tickPeriod(), t = now(), elapsed = (t - TICK.last) % P0, stale = t - TICK.synced > P0 * 5;
+  return `<div class="tickbar${stale ? ' stale' : ''}" title="Next regen tick · every ${(P0 / 1000).toFixed(1)} s${TICK.ivs.length < 2 ? ' (assumed until a few ticks are seen)' : ''}${stale ? ' · not seen a tick lately (full, or the window isn\'t visible): keeping time from the last one' : ''}"><div style="animation-duration:${P0}ms;animation-delay:-${Math.round(elapsed)}ms"></div></div>`;
+}
+const perTick = (k) => (TICK[k].length >= 2 ? `+${Math.round(med(TICK[k]))}/tick` : '');
 function regenEta(k) {
-  const h = STAT.hist.filter((x) => x[k] != null); const cur = STAT[k]; if (!cur || h.length < 4) return '';
+  const cur = STAT[k]; if (!cur) return '';
+  const pt = perTick(k);
+  if (cur[0] >= cur[1]) return pt;
+  if (TICK[k].length >= 2) { const per = med(TICK[k]); return [pt, 'full in ' + fmtDur(Math.ceil((cur[1] - cur[0]) / per) * tickPeriod())].join(' · '); }
+  const h = STAT.hist.filter((x) => x[k] != null); if (h.length < 4) return '';
   const a = h[Math.max(0, h.length - 40)], b = h[h.length - 1]; const dt = (b.t - a.t) / 1000;
-  if (dt < 6 || b[k] <= a[k] || cur[0] >= cur[1]) return '';
+  if (dt < 6 || b[k] <= a[k]) return '';
   const rate = (b[k] - a[k]) / dt; return 'full in ' + fmtDur(((cur[1] - cur[0]) / rate) * 1000);
 }
 let statsDirty = false;
@@ -2812,9 +2856,9 @@ function renderCharStats() {
   const xpExtra = STAT.xp != null ? [x && x.perHr > 0 ? x.perHr.toFixed(1) + '%/hr' : '', perKill > 0 ? '≈' + Math.ceil((100 - STAT.xp) / perKill) + ' kills to ' + (L + 1) : ''].filter(Boolean).join(' · ') : '';
   const wt = STAT.wt; const left = wt ? wt[1] - wt[0] : null;
   $('#statBars').innerHTML =
-    sbar('Health', STAT.hp, '#e05555', regenEta('hp')) +
+    sbar('Health', STAT.hp, '#e05555', regenEta('hp')) + tickBarHtml() +
     (STAT.mana && STAT.mana[1] ? sbar('Mana', STAT.mana, '#4f7cff', regenEta('mana')) : '') +
-    (STAT.end ? sbar('Endurance', STAT.end, '#d6b13c') : '') +
+    (STAT.end ? sbar('Endurance', STAT.end, '#d6b13c', perTick('end')) : '') +
     sbar('Weight', wt, left != null && left < 0 ? '#ff4d4d' : left != null && left <= (+G().wtNear || 5) ? '#f0a020' : '#7d8a99', left != null ? (left >= 0 ? left + ' left' : 'OVER by ' + -left) : '') +
     (STAT.xp != null ? `<div class="sbar"><div class="fill" style="width:${STAT.xp}%;background:#f0c040"></div><span>XP${L ? ' ' + L : ''}</span><b>${STAT.xp.toFixed(1)}%</b><i>${xpExtra}</i></div>` : '');
   $('#statTip').innerHTML = left != null && left <= (+G().wtNear || 5) ? weightTip() : '';
@@ -4699,6 +4743,7 @@ function wire() {
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };
   setTimeout(checkUpdate, 8000); setInterval(checkUpdate, 3600e3);
+  $('#verBtn').textContent = 'v' + APP_VERSION;
   $('#verBtn').onclick = () => { $('#verBtn').textContent = 'Checking…'; checkUpdate(true); };
   // just updated: say so once
   try { const u = localStorage.getItem('mnm.updatedTo'); if (u) { localStorage.removeItem('mnm.updatedTo'); if (u === APP_VERSION) { toast(`Updated to MnM Companion ${APP_VERSION}`, 'green'); feed('alert', `⬆️ Updated to <b>MnM Companion ${APP_VERSION}</b>`); } } } catch {}

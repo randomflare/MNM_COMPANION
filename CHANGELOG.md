@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+- Regen tick bar: a slim bar under Health fills up to your next regen tick, like EverQuest's. The app learns the tick timing from your Mini Stats window (about every 6 seconds) and stays in sync with each tick it sees.
+- Health, mana and endurance show how much each tick gives (e.g. "+5/tick"), and "full in" now counts the ticks left.
+- Big jumps from heals and potions are ignored, so they don't throw off the per-tick numbers.
+- The version button at the top right shows your version straight away.
+
 ## 1.2.4
 - Fixed: mez timers could run far too long (e.g. 52 seconds for the 18-second Somniferous Serenade). A wrong fade match had taught the app a bad duration, which it then kept. Learned durations now have to be close to the spell's real duration, use the middle of the last few, and bad ones are cleared.
 
