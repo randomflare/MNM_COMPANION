@@ -943,7 +943,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.2.4';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -2118,7 +2118,11 @@ function isMezSpell(sp) {
   if (!sp) return false; const n = normL(sp);
   return (G().mezSpells || []).some((m) => { const k = normL(m); return k && (k === n || (n.length > 6 && Math.abs(k.length - n.length) <= 2 && lev(k, n) <= 2)); });
 }
-const mezDurMs = (sp) => ((G().mezDur || {})[normL(sp || '')] || spDur(sp) || +G().mezDefault || 30) * 1000;
+// A learned duration is only trusted if it's close to the wiki's (a wrong fade match once taught it 52 s
+// for an 18 s song, and a long learned value then only ever "confirmed" itself).
+const learnedOk = (sp, sec) => { const w = spDur(sp); return sec > 0 && (!w || (sec >= w * 0.7 && sec <= w * 1.3)); };
+const learnedDur = (sp) => { const v = (G().mezDur || {})[normL(sp || '')]; return v && learnedOk(sp, v) ? v : 0; };
+const mezDurMs = (sp) => (learnedDur(sp) || spDur(sp) || +G().mezDefault || 30) * 1000;
 function mezStart(spell, tgt, t) {
   const dur = mezDurMs(spell);
   let m = null;
@@ -2172,7 +2176,10 @@ function mezFaded(spell, tgt, t) {
       builtin('mezBreak', { who: breaker, tgt: name, spell: spellName }, 'red');
     } else if (nearEnd || (!m && !breaker)) {
       builtin('mezExpire', { tgt: name, spell: spellName }, 'gold');
-      if (m && !ambiguous && age > 5000) { const L = (G().mezDur = G().mezDur || {}); L[normL(m.spell)] = Math.round(age / 1000); save(); }  // learn the real duration
+      if (m && !ambiguous && age > 5000 && learnedOk(m.spell, age / 1000)) {   // learn the real duration: median of the last few, near the wiki's
+        const k = normL(m.spell), S2 = (G().mezSamples = G().mezSamples || {}), a = (S2[k] = (S2[k] || []).concat(Math.round(age / 1000)).slice(-7));
+        const sorted = a.slice().sort((x, y) => x - y); (G().mezDur = G().mezDur || {})[k] = sorted[sorted.length >> 1]; save();
+      }
     } else if (ambiguous) {
       builtin('mezUnknown', { tgt: name, spell: spellName }, 'red');
     } else {
@@ -2197,7 +2204,7 @@ function isCharmSpell(sp) {
   const yes = !!(h && /fight alongside you|forcing them to fight|dominat/i.test(String(h.r[SPC.desc] || '')));
   charmCache.set(k, yes); return yes;
 }
-const charmDurMs = (sp) => ((G().mezDur || {})[normL(sp || '')] || spDur(sp) || 18) * 1000;
+const charmDurMs = (sp) => (learnedDur(sp) || spDur(sp) || 18) * 1000;
 function charmCast(spell, t) {
   const h = spFind(spell, P().cls), castMs = (h && h.r[SPC.cast] > 0 ? h.r[SPC.cast] : 3) * 1000;
   const p = { spell, t }; PENDING_CHARM.push(p);
@@ -4687,6 +4694,7 @@ function wire() {
   startAuctions();
   startWtc();
   wireDash();
+  for (const [k, v] of Object.entries(G().mezDur || {})) if (!learnedOk(k, v)) { delete G().mezDur[k]; save(); }   // drop durations learned from bad matches
   wireMap();
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };

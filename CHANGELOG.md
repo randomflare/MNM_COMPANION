@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.4
+- Fixed: mez timers could run far too long (e.g. 52 seconds for the 18-second Somniferous Serenade). A wrong fade match had taught the app a bad duration, which it then kept. Learned durations now have to be close to the spell's real duration, use the middle of the last few, and bad ones are cleared.
+
 ## 1.2.3
 - Version button at the top right: shows your version, click it to check for updates. It turns gold and says "Update to …" when a new version is out.
 - The app now checks for updates every hour (was every 6 hours).
