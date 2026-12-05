@@ -270,6 +270,10 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .tickbar.stale div{opacity:.4}
 @keyframes tickFill{from{width:0}to{width:100%}}
 @media (prefers-reduced-motion:reduce){.tickbar div{animation-play-state:paused}}
+.uprow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(60px,2fr) 40px auto;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.upn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upbar{height:8px;background:var(--well);border:1px solid var(--line);border-radius:2px;overflow:hidden}.upbar div{height:100%}
+.uprow b{text-align:right;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -393,6 +397,10 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
     <div class="card" id="mezCard">
       <h2>Crowd control <span class="sp"></span><span class="dim" style="font-size:11px;text-transform:none;letter-spacing:0">mez and charm timers · who broke it</span></h2>
       <div id="mezList"></div>
+    </div>
+    <div class="card" id="uptCard">
+      <h2>Buff uptime <span class="dim" style="text-transform:none;letter-spacing:0">share of each fight your buffs and songs were up</span></h2>
+      <div id="uptBody"></div>
     </div>
     <div class="card" id="spellCard">
       <h2>Spells & buffs <span class="sp"></span><span class="dim" style="font-size:11px;text-transform:none;letter-spacing:0">click / key = start · right-click = stop</span></h2>
@@ -852,6 +860,7 @@ const BUILTINS = {
   critStab:  { label: 'Your critical Stab / backstab (says the damage)', on: true, sound: 'none', tts: true, flash: false, text: 'Crit {ability} {dmg}' },
   charmWarn: { label: 'Charm about to wear off', on: true, sound: 'alarm', tts: true, flash: false, text: 'Charm ending on {tgt}' },
   charmOff:  { label: 'Charm broke or wore off (your pet turns on you)', on: true, sound: 'alarm', tts: true, flash: true, text: 'Charm off! {tgt}' },
+  buffDrop:  { label: 'A buff someone gave you dropped mid-fight', on: true, sound: 'blip', tts: true, flash: false, text: '{spell} dropped' },
   mezWarn:   { label: 'Mez about to wear off', on: true, sound: 'tick', tts: true, flash: false, text: 'Mez fading on {tgt}' },
   mezBreak:  { label: 'Someone broke your mez', on: true, sound: 'alarm', tts: true, flash: true, text: '{who} broke mez on {tgt}' },
   mezUnknown: { label: 'Mez broke – a same-named mob is being fought, can\'t tell who', on: true, sound: 'alarm', tts: true, flash: true, text: 'Mez broke on {tgt}' },
@@ -948,7 +957,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1380,7 +1389,7 @@ function addDamage(src, tgt, amt, t, spell, isPet) {
     M.cur.lastT = t; return M.cur;
   };
   const took = (who) => {
-    benchAny(t); const f = fight(); f.taken += amt; f.takenBy[who] = (f.takenBy[who] || 0) + amt; M.taken += amt;
+    benchAny(t); uptNoteDamage(t); const f = fight(); f.taken += amt; f.takenBy[who] = (f.takenBy[who] || 0) + amt; M.taken += amt;
     if (who === 'You') { if (f.takenHits > 4 && amt > (f.taken / f.takenHits) * 5) builtin('hurt', { msg: amt }, 'red'); f.takenHits++; }
     meterDirty = true;
   };
@@ -1394,7 +1403,7 @@ function addDamage(src, tgt, amt, t, spell, isPet) {
   M.hostile.delete(src.toLowerCase()); ACTORS_DMG.add(src);
   noteHit(src, tgt, t); noteMyTarget(src, tgt, t);
   if (src === 'You' && spell) dotTick(spell, tgt, amt, t);
-  const f = fight();
+  const f = fight(); uptNoteDamage(t);
   benchAny(t); if (src === 'You' || isPet || PETS.has(src)) benchMine(src, spell, amt, t, src !== 'You');
   if (src === 'You' && !spell && tgt && t - (mapMeleeT.get(tgt) || 0) > 10000) { mapMeleeT.set(tgt, t); mapClue('melee', tgt, t); }
   checkNamedFight(tgt, t);
@@ -4632,6 +4641,70 @@ function showNamed(name) {
   if (b) b.onclick = () => { const mk = (MAPS.markers[POS.mapId] || []).find((m) => m.category === 'Named mob' && normMob(m.name) === normMob(name)); if (!mk) return; mapView.mapId = POS.mapId; mapView.cx = mk.x; mapView.cy = mk.y; mapView.follow = false; mapView.q = mk.name; $('#mapQ').value = mk.name; if (mk.level) mapView.level = mk.level; box.style.display = 'none'; document.querySelector('#nav button[data-tab="map"]').click(); };
 }
 
+/* ---------------------------------------------------------------- buff & song uptime
+   During each fight, every second: which of your buffs and songs are up? A buff counts while its timer
+   (Spells & buffs panel) is running: your own casts and songs, and buffs others put on you. Afterwards
+   you get the share of the fight each was up. If one that was up when the fight began drops mid-fight,
+   a quiet alert says so (once per buff per fight). */
+const UPT = { cur: null, last: null, hist: [], lastDmg: 0 };
+try { UPT.hist = JSON.parse(localStorage.getItem('mnm.uptime') || '[]'); } catch { UPT.hist = []; }
+const uptKeep = (x) => {
+  if (x.char !== CUR || x.cd || x.done) return false;
+  const h = spFind(x.spell || x.name, P().cls);
+  if (h && (h.r[SPC.kind] === 'D' || h.r[SPC.mez] || isCharmSpell(h.r[0]))) return false;   // DoTs, mez and charm have their own trackers
+  return true;
+};
+function uptActive(t) { const on = new Map(); for (const x of ST) if (uptKeep(x) && x.end > t) on.set(x.name, !!x.quietEnd); return on; }
+function uptNoteDamage(t) { UPT.lastDmg = t; }
+function uptTick() {
+  const t = now(), inFight = t - UPT.lastDmg < 6000;
+  const on = uptActive(t);
+  if (inFight && !UPT.cur) {
+    UPT.cur = { start: t, last: t, secs: 0, up: {}, startOn: [...on.keys()], dropped: {}, prevOn: on };
+    for (const n of UPT.recentOn || []) if (!on.has(n) && t - (UPT.recentT || 0) < 60000) UPT.cur.up[n] = UPT.cur.up[n] || 0;
+  }
+  if (!inFight) { UPT.recentOn = [...on.keys()]; UPT.recentT = t; }
+  const f = UPT.cur; if (!f) return;
+  if (!inFight) {
+    if (t - UPT.lastDmg > 8000) uptEnd();
+    return;
+  }
+  f.secs++; f.last = t;
+  for (const n of on.keys()) f.up[n] = (f.up[n] || 0) + 1;
+  for (const n of Object.keys(f.up)) if (!on.has(n)) f.up[n] = f.up[n] || 0;
+  // a buff that was up when the fight began has just dropped (your own spell timers already announce
+  // their end, so this covers buffs others put on you)
+  for (const [n, quiet] of f.prevOn) if (!on.has(n) && f.startOn.includes(n) && !f.dropped[n] && f.secs > 2) { f.dropped[n] = t; if (quiet) builtin('buffDrop', { spell: n }, 'gold'); }
+  f.prevOn = on; UPT.dirty = true;
+}
+function uptEnd() {
+  const f = UPT.cur; UPT.cur = null; if (!f || f.secs < 8) return;
+  const rep = { t: f.start, secs: f.secs, char: CUR, pct: {} };
+  for (const [n, s] of Object.entries(f.up)) rep.pct[n] = Math.round((100 * s) / f.secs);
+  UPT.last = rep; UPT.hist.push(rep); if (UPT.hist.length > 200) UPT.hist.splice(0, UPT.hist.length - 200);
+  try { localStorage.setItem('mnm.uptime', JSON.stringify(UPT.hist)); } catch {}
+  const low = Object.entries(rep.pct).filter(([, p]) => p < 90).sort((a, b) => a[1] - b[1]);
+  if (low.length) feed('chat', `⏱ Fight uptime (${fmtDur(f.secs * 1000)}): ${low.map(([n, p]) => `${esc(n)} <b>${p}%</b>`).join(', ')}`);
+  UPT.dirty = true;
+}
+function renderUptime() {
+  const box = $('#uptBody'); if (!box || !UPT.dirty) return; UPT.dirty = false;
+  const bar = (n, p, live) => `<div class="uprow"><span class="upn">${esc(n)}</span><div class="upbar"><div style="width:${p}%;background:${p >= 95 ? 'var(--green)' : p >= 75 ? 'var(--gold)' : 'var(--red)'}"></div></div><b>${p}%</b>${live === false ? '<span class="tag red">down</span>' : ''}</div>`;
+  const f = UPT.cur, mine = UPT.hist.filter((h) => h.char === CUR).slice(-10);
+  let h = '';
+  if (f && f.secs) {
+    const on = uptActive(now());
+    h += `<div class="dim" style="font-size:12px;margin-bottom:4px">This fight · ${fmtDur(f.secs * 1000)}</div>` + Object.entries(f.up).sort((a, b) => a[0].localeCompare(b[0])).map(([n, s]) => bar(n, Math.round((100 * s) / f.secs), on.has(n))).join('');
+  } else if (UPT.last && UPT.last.char === CUR) {
+    h += `<div class="dim" style="font-size:12px;margin-bottom:4px">Last fight · ${fmtDur(UPT.last.secs * 1000)}</div>` + Object.entries(UPT.last.pct).sort((a, b) => a[0].localeCompare(b[0])).map(([n, p]) => bar(n, p)).join('');
+  }
+  if (mine.length >= 2) {
+    const avg = {}; for (const r of mine) for (const [n, p] of Object.entries(r.pct)) (avg[n] = avg[n] || []).push(p);
+    h += `<div class="dim" style="font-size:12px;margin:10px 0 4px">Average over your last ${mine.length} fights</div>` + Object.entries(avg).sort((a, b) => a[0].localeCompare(b[0])).map(([n, a]) => bar(n, Math.round(a.reduce((x, y) => x + y, 0) / a.length))).join('');
+  }
+  box.innerHTML = h || '<div class="empty">Shows how long your buffs and songs stay up during each fight. Starts with your next fight.</div>';
+}
+
 /* ---------------------------------------------------------------- events */
 function wire() {
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $$('#nav button').forEach((x) => x.classList.toggle('on', x === b)); $$('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab)); if (b.dataset.tab === 'screen') loadOcr(); if (b.dataset.tab === 'loot') { lootDirty = priceDirty = true; renderLootTab(); } if (b.dataset.tab === 'level') { lvlDirty = true; renderLevelTab(); } if (b.dataset.tab === 'spells') renderSpellBook(); };
@@ -4740,6 +4813,7 @@ function wire() {
   wireDash();
   for (const [k, v] of Object.entries(G().mezDur || {})) if (!learnedOk(k, v)) { delete G().mezDur[k]; save(); }   // drop durations learned from bad matches
   wireMap();
+  UPT.dirty = true; setInterval(() => { uptTick(); renderUptime(); }, 1000);
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };
   setTimeout(checkUpdate, 8000); setInterval(checkUpdate, 3600e3);

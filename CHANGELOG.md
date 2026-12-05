@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+- Buff uptime panel on the dashboard: during each fight it shows, live, how much of the fight each of your buffs and songs has been up, then the last fight and your average over the last 10.
+- After a fight where something was up less than 90% of the time, the Events list says which (e.g. "Overture of Speed 41%").
+- New alert: a buff someone else gave you dropped mid-fight.
+
 ## 1.3.0
 - Regen tick bar: a slim bar under Health fills up to your next regen tick, like EverQuest's. The app learns the tick timing from your Mini Stats window (about every 6 seconds) and stays in sync with each tick it sees.
 - Health, mana and endurance show how much each tick gives (e.g. "+5/tick"), and "full in" now counts the ticks left.
