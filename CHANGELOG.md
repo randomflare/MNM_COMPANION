@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+- Smart rest timer: the Character panel counts down until your health and mana are back to the level you pull at, using your measured regen per tick (e.g. "2:14 until ready to pull · waiting on mana 80%").
+- Set the levels per character under the bars ("Ready to pull at HP 90% · mana 80%"). Set mana to 0 to only wait on health.
+- "Ready to pull" chime when you get there after a fight. An optional 10-second warning is in the alert settings.
+
 ## 1.7.0
 - Group health watch: the helper now reads the health and mana bars in your party window. The Group panel shows each member's health and mana.
 - Alert when a groupmate drops to 35% health, and when your healer (cleric, druid, shaman) falls to 15% mana.

@@ -282,6 +282,7 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .recap .rc-t td:first-child{color:var(--dim,#9d9282);width:130px}
 .ghb{position:relative;flex:1;min-width:60px;max-width:160px;height:9px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08);border-radius:2px;overflow:hidden;align-self:center}
 .ghb i{position:absolute;left:0;top:0;height:6px;transition:width .3s}.ghb i.m{top:6px;height:3px;background:#4a78d8}
+.restline{font-size:12.5px;padding:3px 2px 5px;color:var(--text,#ebe3d4)}.restline b{color:#8fb4ff;margin-right:4px}.restline.ok{color:#8fd08a}
 </style>
 </head>
 <body>
@@ -333,6 +334,7 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
       <div id="statBars"></div>
       <div class="dim" style="font-size:12px;margin-top:4px" id="statTip"></div>
       <div class="row" style="margin:6px 0 0;gap:6px;font-size:12px;flex-wrap:nowrap"><span class="dim">Warn: HP under</span><input type="number" id="hpLowIn" min="5" max="90" style="width:46px"><span class="dim">% · mana under</span><input type="number" id="manaLowIn" min="5" max="90" style="width:46px"><span class="dim">% · weight left</span><input type="number" id="wtNearIn" min="0" max="50" style="width:46px"></div>
+      <div class="row" style="margin:4px 0 0;gap:6px;font-size:12px;flex-wrap:nowrap" title="This character only. The rest timer counts down to these, and chimes when you get there."><span class="dim">Ready to pull at HP</span><input type="number" id="restHpIn" min="10" max="100" style="width:46px"><span class="dim">% · mana</span><input type="number" id="restManaIn" min="0" max="100" style="width:46px"><span class="dim">%</span></div>
     </div>
     <div class="card" id="sessCard">
       <h2>Session <span class="sp"></span><span class="dim num" id="sessClock">0:00:00</span><button class="sm" id="sessRecap" title="Summary of this session, saved by date">Recap</button><button class="sm" id="sessReset" title="Saves a recap, then starts a new session">Reset</button></h2>
@@ -895,6 +897,8 @@ const BUILTINS = {
   aggroOther: { label: 'A mob left the tank for a groupmate', on: true, sound: 'tick', tts: true, flash: false, text: '{mob} on {who}' },
   lowHp:     { label: 'Low health (character window)', on: true, sound: 'alarm', tts: true, flash: true, text: 'Low health, {pct} percent' },
   lowMana:   { label: 'Low mana (character window)', on: true, sound: 'low', tts: true, flash: false, text: 'Low mana, {pct} percent' },
+  restReady: { label: 'Rested: health and mana back to your pull level', on: true, sound: 'chime', tts: true, flash: false, text: 'Ready to pull' },
+  restSoon:  { label: 'Rested in about 10 seconds', on: false, sound: 'tick', tts: false, flash: false, text: 'Ready in 10 seconds' },
   manaFull:  { label: 'Mana full again after resting', on: true, sound: 'chime', tts: true, flash: false, text: 'Mana full' },
   weightNear: { label: 'Bags almost full (weight)', on: true, sound: 'tick', tts: true, flash: false, text: 'Almost full, {left} weight left' },
   weightOver: { label: 'Over your weight limit', on: true, sound: 'alarm', tts: true, flash: true, text: 'Over weight, {wt} of {max}' },
@@ -978,7 +982,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -2873,6 +2877,7 @@ function onStatsSnap(snap) {
     statAlarm('manaFull', mp >= 99.9 && STAT.manaWasLow, mp < 50, {}, 'blue');
     if (mp < 50) STAT.manaWasLow = true; else if (mp >= 99.9) STAT.manaWasLow = false;
   }
+  restCheck();
   if (STAT.wt && r.wt) {
     const [w, max] = STAT.wt, left = max - w, near = +g.wtNear || 5;
     statAlarm('weightOver', w > max, w <= max, { wt: w, max }, 'red');
@@ -2953,6 +2958,45 @@ function regenEta(k) {
   if (dt < 6 || b[k] <= a[k]) return '';
   const rate = (b[k] - a[k]) / dt; return 'full in ' + fmtDur(((cur[1] - cur[0]) / rate) * 1000);
 }
+
+/* ---------------------------------------------------------------- smart rest timer
+   How long until health and mana are back to the level you pull at (set per character), from your
+   measured regen per tick; a chime when you get there. */
+const restTargets = () => ({ hp: +P().restHp || 90, mana: P().restMana == null || P().restMana === '' ? 80 : +P().restMana });
+const inCombat = () => !!(M.cur && now() - M.cur.lastT < FIGHT_IDLE);
+function restEta() {
+  const tg = restTargets(), P0 = tickPeriod(), t = now(); let worst = 0, need = '', gap = 0;
+  for (const [k, target] of [['hp', tg.hp], ['mana', tg.mana]]) {
+    const v = STAT[k]; if (!v || !v[1] || !target) continue;
+    const want = (v[1] * target) / 100; if (v[0] >= want - 0.5) continue;
+    let ms = Infinity;
+    if (TICK[k].length >= 2) {
+      const per = med(TICK[k].slice(-5));           // the last few ticks: sitting regenerates faster than standing
+      const ticks = Math.ceil((want - v[0]) / per), into = TICK.last ? (t - TICK.last) % P0 : 0;
+      ms = Math.max(0, ticks * P0 - into);
+    } else {
+      const h = STAT.hist.filter((x) => x[k] != null);
+      if (h.length >= 4) { const a = h[Math.max(0, h.length - 40)], b = h[h.length - 1], dt = (b.t - a.t) / 1000; if (dt >= 6 && b[k] > a[k]) ms = ((want - v[0]) / ((b[k] - a[k]) / dt)) * 1000; }
+    }
+    if (ms >= worst) { worst = ms; need = k; gap = Math.max(gap, target - (100 * v[0]) / v[1]); }
+  }
+  return { ready: !need, ms: worst, need, gap };
+}
+function restCheck() {
+  if (!STAT.hp) return;
+  const r = restEta(), fighting = inCombat();
+  if (fighting || (!r.ready && r.gap >= 10)) STAT.restArmed = true;   // only after a real dip, not a one-point flicker
+  if (fighting) { STAT.restSoonArmed = true; return; }
+  if (!r.ready && r.ms <= 10000 && r.ms > 3000 && STAT.restSoonArmed) { STAT.restSoonArmed = false; builtin('restSoon', {}, 'blue'); }
+  if (r.ready && STAT.restArmed) { STAT.restArmed = false; STAT.restSoonArmed = true; STAT.restAt = now(); builtin('restReady', {}, 'blue'); }
+}
+function restLineHtml() {
+  if (!STAT.hp || inCombat()) return '';
+  const r = restEta(), tg = restTargets();
+  if (r.ready) return STAT.restAt && now() - STAT.restAt < 60000 ? `<div class="restline ok">Ready to pull <span class="dim">(health ${tg.hp}%${tg.mana && STAT.mana && STAT.mana[1] ? `, mana ${tg.mana}%` : ''})</span></div>` : '';
+  const what = r.need === 'hp' ? `health ${tg.hp}%` : `mana ${tg.mana}%`;
+  return `<div class="restline"><b class="num">${isFinite(r.ms) ? fmtDur(r.ms) : '…'}</b> until ready to pull <span class="dim">· waiting on ${what}${isFinite(r.ms) ? '' : ' (measuring your regen)'}</span></div>`;
+}
 let statsDirty = false;
 function sbar(label, v, color, extra = '') {
   const pct = pctOf(v);
@@ -2977,9 +3021,11 @@ function renderCharStats() {
   $('#statBars').innerHTML =
     sbar('Health', STAT.hp, '#e05555', regenEta('hp')) + tickBarHtml() +
     (STAT.mana && STAT.mana[1] ? sbar('Mana', STAT.mana, '#4f7cff', regenEta('mana')) : '') +
+    restLineHtml() +
     (STAT.end ? sbar('Endurance', STAT.end, '#d6b13c', perTick('end')) : '') +
     sbar('Weight', wt, left != null && left < 0 ? '#ff4d4d' : left != null && left <= (+G().wtNear || 5) ? '#f0a020' : '#7d8a99', left != null ? (left >= 0 ? left + ' left' : 'OVER by ' + -left) : '') +
     (STAT.xp != null ? `<div class="sbar"><div class="fill" style="width:${STAT.xp}%;background:#f0c040"></div><span>XP${L ? ' ' + L : ''}</span><b>${STAT.xp.toFixed(1)}%</b><i>${xpExtra}</i></div>` : '');
+  for (const [id, v] of [['#restHpIn', restTargets().hp], ['#restManaIn', restTargets().mana]]) { const el = $(id); if (el && document.activeElement !== el) el.value = v; }
   $('#statTip').innerHTML = left != null && left <= (+G().wtNear || 5) ? weightTip() : '';
   statsDirty = false;
 }
@@ -3225,6 +3271,8 @@ function bindStats() {
   $('#hpLowIn').onchange = (e) => { G().hpLow = +e.target.value || 35; save(); };
   $('#manaLowIn').onchange = (e) => { G().manaLow = +e.target.value || 20; save(); };
   $('#wtNearIn').onchange = (e) => { G().wtNear = +e.target.value || 5; save(); statsDirty = true; };
+  $('#restHpIn').onchange = (e) => { P().restHp = Math.min(100, Math.max(10, +e.target.value || 90)); save(); statsDirty = true; };
+  $('#restManaIn').onchange = (e) => { P().restMana = Math.min(100, Math.max(0, +e.target.value || 0)); save(); statsDirty = true; };
 }
 
 /* ---------------------------------------------------------------- learn prices + level from ALL your ledgers (once) */
