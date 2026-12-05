@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+- Camp panel on the dashboard: how long you've camped, named and placeholder kills, where the spawn window is, and what the camp earns (loot value, coin and XP per hour).
+- Learns each named's placeholder pattern: how many placeholders died before it popped (e.g. "3, 5, 2, avg 3.3"), and shows where you are in the current cycle.
+- Shows the named's best known drops with their chances.
+- Starts by itself when you kill a named or one of an armed camp's placeholders; "End camp" posts a summary to Events.
+
 ## 1.4.0
 - Buff uptime panel on the dashboard: during each fight it shows, live, how much of the fight each of your buffs and songs has been up, then the last fight and your average over the last 10.
 - After a fight where something was up less than 90% of the time, the Events list says which (e.g. "Overture of Speed 41%").

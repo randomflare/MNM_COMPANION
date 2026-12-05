@@ -274,6 +274,8 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .upn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .upbar{height:8px;background:var(--well);border:1px solid var(--line);border-radius:2px;overflow:hidden}.upbar div{height:100%}
 .uprow b{text-align:right;font-variant-numeric:tabular-nums}
+.camphead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.camphead .sp{flex:1}
+.campstat{margin-top:4px;font-size:14px}
 </style>
 </head>
 <body>
@@ -360,6 +362,10 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
       </div>
       <div id="campList"></div>
       <div id="namedList"></div>
+    </div>
+    <div class="card" id="campCard">
+      <h2>Camp</h2>
+      <div id="campBody"></div>
     </div>
     <div class="card" id="miniMapCard">
       <h2>Mini map <span class="sp"></span><button class="sm" id="miniZoomOut" title="Zoom out">−</button><button class="sm" id="miniZoomIn" title="Zoom in">+</button><button class="sm" id="miniOpen">Open map</button></h2>
@@ -957,7 +963,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1195,7 +1201,7 @@ function undoSpot(id) {
 function onMobDeath(name, t = now(), quiet = false) {
   bleedOnDeath(name); dotsOnDeath(name);
   if (!name) return;
-  if (!quiet) { noteKill(name, t); noteNamedKill(name); }
+  if (!quiet) { noteKill(name, t); noteNamedKill(name); campKill(name, t); }
   const camp = campFor(name);
   if (camp && camp.name.toLowerCase() !== name.toLowerCase()) { startSpot(camp, name, t, quiet); return; }
   const d = resolveNamed(name); if (!d) return;
@@ -4705,6 +4711,69 @@ function renderUptime() {
   box.innerHTML = h || '<div class="empty">Shows how long your buffs and songs stay up during each fight. Starts with your next fight.</div>';
 }
 
+/* ---------------------------------------------------------------- camp planner
+   While you camp a named: how long you've been there, kills of the named and its placeholders, how many
+   placeholders it took before the named popped (learned per named), the spawn window, and what the camp
+   is earning (loot value, coin and XP per hour). Starts by itself when you arm a camp or kill a named. */
+let CAMP = null;
+try { CAMP = JSON.parse(localStorage.getItem('mnm.camp') || 'null'); } catch { CAMP = null; }
+const campSave = () => { try { localStorage.setItem('mnm.camp', JSON.stringify(CAMP)); } catch {} };
+function campStart(name, t = now()) {
+  const d = resolveNamed(name); const nm = d ? d.name : name;
+  CAMP = { name: nm, char: CUR, start: t, named: 0, ph: 0, phSince: 0, phNames: {}, other: 0, loot0: S.lootValue || 0, coin0: S.coin || 0, xp0: xpTotal(), lastNamed: 0 };
+  campSave(); campDirty = true;
+}
+function xpTotal() { const x = P().xp[P().xp.length - 1]; return x ? x.lvl * 100 + x.pct : 0; }
+function campKill(name, t) {
+  if (!name) return;
+  const d = resolveNamed(name), cf = campFor(name);
+  if (!CAMP && (cf || d)) campStart(cf ? cf.name : d.name, t);
+  if (!CAMP || CAMP.char !== CUR) return;
+  const cu = namedDef(CAMP.name), phs = cu ? phList(cu).map((x) => x.toLowerCase()) : [];
+  if (sameMob(name, CAMP.name)) {
+    CAMP.named++; CAMP.lastNamed = t;
+    if (cu && CAMP.cycleKnown) { cu.phPattern = (cu.phPattern || []).concat(CAMP.phSince).slice(-12); save(); }   // only full cycles: the first one may have started before you got here
+    CAMP.phSince = 0; CAMP.cycleKnown = true;
+  } else if (phs.some((p) => sameMob(p, name))) { CAMP.ph++; CAMP.phSince++; CAMP.phNames[name] = (CAMP.phNames[name] || 0) + 1; }
+  else CAMP.other++;
+  campSave(); campDirty = true;
+}
+let campDirty = true;
+function renderCamp() {
+  const box = $('#campBody'); if (!box) return;
+  if (!CAMP || CAMP.char !== CUR) { box.innerHTML = '<div class="empty">Starts by itself when you kill a named or arm a camp (⛺ Camp in Named respawns). Or start one now: <a href="#" id="campStartHere">camp my current target</a>.</div>'; return; }
+  const t = now(), hrs = Math.max(1 / 60, (t - CAMP.start) / 3600e3), cu = namedDef(CAMP.name), timer = NT.find((x) => sameMob(x.name, CAMP.name));
+  let status = '';
+  if (timer) {
+    const left = timer.killed + timer.respawn - t, v = timer.varMs || 0;
+    status = left - v > 0 ? `spawn window opens in <b>${fmtDur(left - v)}</b>${v ? ` (window ${fmtDur(2 * v)})` : ''}${timer.est ? ' <span class="dim">(estimate)</span>' : ''}` : left + v > 0 ? `<b style="color:var(--gold)">in the spawn window</b> · closes in ${fmtDur(left + v)}` : '<b style="color:var(--green)">should be up</b>';
+  } else status = CAMP.named ? 'up, or no timer running' : 'not killed yet this camp';
+  const pat = cu && cu.phPattern && cu.phPattern.length ? cu.phPattern : [];
+  const avg = pat.length ? pat.reduce((a, b) => a + b, 0) / pat.length : 0;
+  const loot = (S.lootValue || 0) - CAMP.loot0, coin = (S.coin || 0) - CAMP.coin0, xp = Math.max(0, xpTotal() - CAMP.xp0);
+  const n = NPCX[CAMP.name.toLowerCase()], best = n ? n.d.filter((d) => d[1] != null).sort((a, b) => b[1] - a[1]).slice(0, 3) : [];
+  box.innerHTML = `<div class="camphead"><a href="#" data-named="${esc(CAMP.name)}" class="iname" style="font-family:var(--serif);font-size:17px">${esc(CAMP.name)}</a><span class="dim">camped ${fmtDur(t - CAMP.start)}</span><span class="sp"></span><button class="sm" id="campStop">End camp</button></div>
+    <div class="campstat">${status}</div>
+    <div class="stats" style="margin-top:8px">
+      <div class="stat"><b>${CAMP.named}</b><span>Named kills</span></div>
+      <div class="stat"><b>${CAMP.ph}</b><span>Placeholder kills${cu && phList(cu).length ? '' : ' (none set)'}</span></div>
+      <div class="stat"><b>${CAMP.phSince}</b><span>Placeholders since last pop</span></div>
+      <div class="stat"><b>${coinStr(loot / hrs)}</b><span>Loot value / hr</span></div>
+      <div class="stat"><b>${coinStr(coin / hrs)}</b><span>Coin / hr</span></div>
+      <div class="stat"><b>${(xp / hrs).toFixed(1)}%</b><span>XP / hr</span></div>
+    </div>
+    <div class="dim" style="font-size:12.5px;margin-top:8px">${pat.length ? `Placeholders before it popped: ${pat.join(', ')} <b>(avg ${avg.toFixed(1)})</b>${avg && CAMP.phSince ? ` · this cycle ${CAMP.phSince} of about ${Math.round(avg)}` : ''}` : 'Placeholder pattern: learned as you camp (needs the placeholders set in ⛺ Camp).'}</div>
+    ${best.length ? `<div class="dim" style="font-size:12.5px;margin-top:4px">Best known drops: ${best.map((d) => `<a href="#" data-item="${esc(d[0])}" class="iname">${esc(d[0])}</a> ${Math.round(d[1] * 1000) / 10}%`).join(' · ')}</div>` : ''}`;
+  campDirty = false;
+}
+function wireCamp() {
+  $('#campBody').addEventListener('click', (e) => {
+    if (e.target.id === 'campStop') { if (CAMP) feed('chat', `⛺ Camp at <b>${esc(CAMP.name)}</b> ended after ${fmtDur(now() - CAMP.start)}: ${CAMP.named} named, ${CAMP.ph} placeholders`); CAMP = null; campSave(); renderCamp(); }
+    if (e.target.id === 'campStartHere') { e.preventDefault(); if (TARGET.name) { campStart(TARGET.name); renderCamp(); } else toast('Target the named (or one of its placeholders) first', 'blue'); }
+  });
+  setInterval(renderCamp, 1000);
+}
+
 /* ---------------------------------------------------------------- events */
 function wire() {
   $('#nav').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $$('#nav button').forEach((x) => x.classList.toggle('on', x === b)); $$('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab)); if (b.dataset.tab === 'screen') loadOcr(); if (b.dataset.tab === 'loot') { lootDirty = priceDirty = true; renderLootTab(); } if (b.dataset.tab === 'level') { lvlDirty = true; renderLevelTab(); } if (b.dataset.tab === 'spells') renderSpellBook(); };
@@ -4813,6 +4882,7 @@ function wire() {
   wireDash();
   for (const [k, v] of Object.entries(G().mezDur || {})) if (!learnedOk(k, v)) { delete G().mezDur[k]; save(); }   // drop durations learned from bad matches
   wireMap();
+  wireCamp();
   UPT.dirty = true; setInterval(() => { uptTick(); renderUptime(); }, 1000);
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };
