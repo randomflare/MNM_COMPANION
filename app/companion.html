@@ -280,6 +280,8 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .recap .rc-h span{display:block;font-family:inherit;font-variant:normal;font-size:12px;color:var(--dim,#9d9282)}
 .recap .rc-t{width:100%;border-collapse:collapse}.recap .rc-t td{padding:5px 4px;border-top:1px solid rgba(255,255,255,.06);vertical-align:top}
 .recap .rc-t td:first-child{color:var(--dim,#9d9282);width:130px}
+.ghb{position:relative;flex:1;min-width:60px;max-width:160px;height:9px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08);border-radius:2px;overflow:hidden;align-self:center}
+.ghb i{position:absolute;left:0;top:0;height:6px;transition:width .3s}.ghb i.m{top:6px;height:3px;background:#4a78d8}
 </style>
 </head>
 <body>
@@ -887,6 +889,10 @@ const BUILTINS = {
   party:     { label: 'Party join / leave', on: true, sound: 'blip', tts: true, flash: false, text: '{who} {msg}' },
   newSpells: { label: 'New spells at your new level', on: true, sound: 'chime', tts: true, flash: false, text: 'New spells: {list}' },
   ready:     { label: 'Long cooldown ready again', on: true, sound: 'blip', tts: false, flash: false, text: '{spell} ready' },
+  groupLow:  { label: 'A groupmate is low on health (party window)', on: true, sound: 'alarm', tts: true, flash: true, text: '{who} at {pct} percent' },
+  groupOom:  { label: 'Your healer is low on mana (party window)', on: true, sound: 'low', tts: true, flash: false, text: '{who} low mana, {pct} percent' },
+  aggro:     { label: 'A mob turned from someone else to you (not for tanks)', on: true, sound: 'alarm', tts: true, flash: true, text: '{mob} is on you' },
+  aggroOther: { label: 'A mob left the tank for a groupmate', on: true, sound: 'tick', tts: true, flash: false, text: '{mob} on {who}' },
   lowHp:     { label: 'Low health (character window)', on: true, sound: 'alarm', tts: true, flash: true, text: 'Low health, {pct} percent' },
   lowMana:   { label: 'Low mana (character window)', on: true, sound: 'low', tts: true, flash: false, text: 'Low mana, {pct} percent' },
   manaFull:  { label: 'Mana full again after resting', on: true, sound: 'chime', tts: true, flash: false, text: 'Mana full' },
@@ -972,7 +978,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1498,10 +1504,10 @@ function addDamage(src, tgt, amt, t, spell, isPet) {
     meterDirty = true;
   };
   // a mob hitting you or a groupmate
-  if (isMe(tgt)) { if (!friendly(src)) { M.hostile.add(src.toLowerCase()); if (NAMED_IDX.has(src.toLowerCase())) checkNamedFight(src, t); if (t - (mapMeleeT.get(src) || 0) > 10000) { mapMeleeT.set(src, t); mapClue('melee', src, t); } } took('You'); return; }
-  if (isMobName(src) && !isMobName(tgt)) { took(tgt); return; }
+  if (isMe(tgt)) { if (!friendly(src)) { M.hostile.add(src.toLowerCase()); mobHit(src, 'You', t); if (NAMED_IDX.has(src.toLowerCase())) checkNamedFight(src, t); if (t - (mapMeleeT.get(src) || 0) > 10000) { mapMeleeT.set(src, t); mapClue('melee', src, t); } } took('You'); return; }
+  if (isMobName(src) && !isMobName(tgt)) { mobHit(src, tgt, t); took(tgt); return; }
   // a capitalised (named) mob hitting someone who has already been dealing damage
-  if (!friendly(src) && (friendly(tgt) || ACTORS_DMG.has(tgt)) && !ACTORS_DMG.has(src)) { M.hostile.add(src.toLowerCase()); took(tgt); checkNamedFight(src, t); return; }
+  if (!friendly(src) && (friendly(tgt) || ACTORS_DMG.has(tgt)) && !ACTORS_DMG.has(src)) { M.hostile.add(src.toLowerCase()); mobHit(src, tgt, t); took(tgt); checkNamedFight(src, t); return; }
   // someone on our side damaging a mob
   if (!friendly(tgt)) M.hostile.add(tgt.toLowerCase());
   M.hostile.delete(src.toLowerCase()); ACTORS_DMG.add(src);
@@ -4145,7 +4151,7 @@ function parseMemberRow(s) {
 }
 // The helper sends "#L y x height text" for these windows: rebuild the rows from where each piece sits
 // (the text reader returns the names column and the class/level column separately).
-function geoRows(lines) {
+function geoRows(lines, keepY) {
   const items = [];
   for (const l of lines || []) { const m = /^#L (-?\d+) (-?\d+) (\d+) (.*)$/.exec(l); if (m) items.push({ y: +m[1], x: +m[2], h: +m[3], t: m[4].trim() }); }
   if (!items.length) return (lines || []).map((s) => s.trim());
@@ -4155,7 +4161,7 @@ function geoRows(lines) {
     const r = rows.find((r) => Math.abs(r.y - it.y) <= Math.max(10, Math.min(r.h, it.h) * 0.6));
     if (r) { r.parts.push(it); r.h = Math.max(r.h, it.h); } else rows.push({ y: it.y, h: it.h, parts: [it] });
   }
-  return rows.sort((a, b) => a.y - b.y).map((r) => r.parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(' '));
+  return rows.sort((a, b) => a.y - b.y).map((r) => { const t = r.parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(' '); return keepY ? { y: r.y, h: r.h, t } : t; });
 }
 // The party window's font fools the reader now and then ("DOCDOLIITLE"): use the spelling seen in chat if it's close.
 function snapName(n) {
@@ -4166,16 +4172,18 @@ function snapName(n) {
   return best && bd <= lim ? titleCase(best) : n;
 }
 function onPartySnap(snap) {
-  const rows = geoRows(snap.lines).filter((s) => s && !/^party$/i.test(s));
+  const rowsY = geoRows(snap.lines, true).filter((r) => r && r.t && !/^party$/i.test(r.t));
+  const rows = rowsY.map((r) => r.t), ys = [];
   const members = []; let last = null;
-  for (const r of rows) {
+  for (const [ri, r] of rows.entries()) {
     const m = parseMemberRow(r);
-    if (m) { m.name = snapName(m.name); members.push(m); last = m; continue; }
+    if (m) { m.name = snapName(m.name); members.push(m); last = m; ys.push({ name: m.name, code: m.code, y: rowsY[ri].y, h: rowsY[ri].h }); continue; }
     // a lone name right under a member is that member's pet (the frame shows the pet's bar under its owner)
     const p = /^([A-Za-z][A-Za-z'’ -]{2,24})$/.exec(r.replace(/[|_~=]+/g, '').trim());
     if (p && last && !last.pet && !/^(party|group|leader)$/i.test(p[1])) last.pet = snapName(titleCase(p[1]));
   }
   if (!members.length) return;
+  groupHealth(snap.lines, ys, snap.t || now());
   // only take a reading once two reads in a row agree (OCR misreads don't repeat exactly)
   const key = JSON.stringify(members);
   if (key !== GROUP.cand) { GROUP.cand = key; return; }
@@ -4211,6 +4219,65 @@ function onSelfSnap(snap) {
     return;
   }
 }
+
+/* ---------------------------------------------------------------- group health and threat watch
+   The helper measures the red (health) and blue (mana) bars in the party window. Each bar is matched to
+   the name written on it. A groupmate dropping low, a healer running out of mana, or a mob leaving the tank
+   (for you or someone else) gets an alert. */
+const GH = { hp: {}, xmax: 0, x0: { h: 1e9, m: 1e9 }, armed: {}, oomArmed: {}, victim: new Map(), drawn: 0 };
+const TANK_CODES = new Set(['FTR', 'PAL', 'SHD']), HEALER_CODES = new Set(['CLR', 'DRU', 'SHM']);
+function groupHealth(lines, ys, t) {
+  const bars = [];
+  for (const l of lines || []) { const m = /^#PBAR ([hm]) (\d+) (-?\d+) (-?\d+)$/.exec(l); if (m) bars.push({ k: m[1], y: +m[2], x0: +m[3], x1: +m[4] }); }
+  if (!bars.length || !ys.length) return;
+  for (const b of bars) { GH.x0[b.k] = Math.min(GH.x0[b.k], b.x0); GH.xmax = Math.max(GH.xmax, b.x1); }   // the widest bar seen is a full one
+  const fill = (b) => Math.max(0, Math.min(100, Math.round((100 * (b.x1 - GH.x0[b.k] + 1)) / Math.max(1, GH.xmax - GH.x0[b.k] + 1))));
+  // a health bar belongs to the member whose name sits on it; a mana bar to the health bar just above it
+  const hb = bars.filter((b) => b.k === 'h').sort((a, b) => a.y - b.y), owner = new Map();
+  for (const b of hb) {
+    let best = null, bd = 1e9;
+    for (const r of ys) { const d = Math.abs(b.y - (r.y + r.h / 2)); if (d < bd) { bd = d; best = r; } }
+    if (best && bd <= Math.max(30, best.h * 1.5)) { if (!owner.has(best.name) || b.x1 > owner.get(best.name).x1) owner.set(best.name, b); }
+  }
+  const seen = new Set();
+  for (const r of ys) {
+    const b = owner.get(r.name);
+    const below = b && bars.filter((m) => m.k === 'm' && m.y > b.y).sort((a, c) => a.y - c.y)[0];
+    const nextH = b && [...owner.values()].filter((x) => x.y > b.y + 40).sort((x, y) => x.y - y.y)[0];   // the next member's bar (a member's bar can come in two pieces)
+    const mana = below && (!nextH || below.y < nextH.y) ? fill(below) : null;
+    const prev = GH.hp[r.name];
+    // no red bar on a member whose name was read: 0 health (dead) only if the others' bars were found
+    const hp = b ? fill(b) : (owner.size ? 0 : null);
+    if (hp == null) continue;
+    GH.hp[r.name] = { hp, mana, t }; seen.add(r.name);
+    const lowAt = +G().groupLowPct || 35;
+    if (hp > lowAt + 15) GH.armed[r.name] = true;
+    else if (hp > 0 && hp <= lowAt && GH.armed[r.name] && prev && prev.hp <= lowAt + 25) { GH.armed[r.name] = false; builtin('groupLow', { who: r.name, pct: hp }, 'red'); }
+    if (mana != null && HEALER_CODES.has(r.code)) {
+      if (mana > 30) GH.oomArmed[r.name] = true;
+      else if (mana <= 15 && GH.oomArmed[r.name]) { GH.oomArmed[r.name] = false; builtin('groupOom', { who: r.name, pct: mana }, 'blue'); }
+    }
+  }
+  if (t - GH.drawn > 900) { GH.drawn = t; renderGroup(); }
+}
+function ghBars(name) {
+  const g = GH.hp[name]; if (!g || now() - g.t > 15000) return '';
+  const col = g.hp <= (+G().groupLowPct || 35) ? '#e0533d' : g.hp < 70 ? '#d89a3a' : '#5fae5a';
+  return `<span class="ghb" title="Health ${g.hp}%${g.mana != null ? ` · mana ${g.mana}%` : ''}"><i style="width:${g.hp}%;background:${col}"></i>${g.mana != null ? `<i class="m" style="width:${g.mana}%"></i>` : ''}</span><span class="num dim" style="min-width:34px;text-align:right">${g.hp}%</span>`;
+}
+// who each mob is hitting: a mob that leaves its victim for you (or leaves the tank for a groupmate)
+function mobHit(mob, who, t) {
+  if (!mob || !who) return;
+  const k = mob.toLowerCase(), prev = GH.victim.get(k);
+  GH.victim.set(k, { who, t });
+  if (!prev || prev.who === who || t - prev.t > 15000) return;
+  if (who === 'You') {
+    if (!TANK_CODES.has(AUC_CLS[P().cls])) builtin('aggro', { mob }, 'red');   // tanks expect it
+    return;
+  }
+  const m = memberOf(who), pm = memberOf(prev.who);
+  if (m && !TANK_CODES.has(m.code) && (prev.who === 'You' ? TANK_CODES.has(AUC_CLS[P().cls]) : pm && TANK_CODES.has(pm.code))) builtin('aggroOther', { mob, who }, 'gold');
+}
 const petOwner = (name) => GROUP.pets[(name || '').toLowerCase()] || null;
 const memberOf = (name) => GROUP.members.find((m) => m.name.toLowerCase() === (name || '').toLowerCase());
 function memberTag(k) {
@@ -4230,7 +4297,7 @@ function renderGroup() {
   box.style.display = '';
   const pets = GROUP.members.filter((m) => m.pet).length;
   $('#groupBody').innerHTML = GROUP.members.map((m) => `<div style="display:flex;gap:8px;align-items:baseline;padding:2px 0">
-      <b style="min-width:110px">${esc(m.name)}</b><span class="tag">${esc(m.code)} ${m.lvl}</span><span class="dim">${esc(m.cls)}</span>
+      <b style="min-width:110px">${esc(m.name)}</b><span class="tag">${esc(m.code)} ${m.lvl}</span><span class="dim">${esc(m.cls)}</span>${ghBars(m.name)}
       ${m.pet ? `<span style="margin-left:auto">🐾 ${esc(m.pet)}</span>` : ''}</div>`).join('') +
     `<div class="dim" style="font-size:12px;margin-top:4px">${GROUP.members.length + 1} in group · ${pets ? `${pets} pet${pets > 1 ? 's' : ''} (their damage counts for the owner)` : 'no pets'}</div>`;
 }

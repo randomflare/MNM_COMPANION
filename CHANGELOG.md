@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+- Group health watch: the helper now reads the health and mana bars in your party window. The Group panel shows each member's health and mana.
+- Alert when a groupmate drops to 35% health, and when your healer (cleric, druid, shaman) falls to 15% mana.
+- Threat watch: alert when a mob turns from someone else to you (not for tanks), and when a mob leaves the tank for another groupmate.
+- Restart the helper after updating to turn on the party bar reading.
+
 ## 1.6.0
 - Session recap: XP and levels gained, kills, named killed, coin and loot value (with per-hour rates), best loot, your DPS against a typical player of your class, deaths (yours and your group's), who broke your mezzes, and buff uptime.
 - A **Recap** button on the Session panel opens it. Recaps are saved by date when you press Reset, switch character or close the app.

@@ -223,6 +223,62 @@ public static class MnMBar {
   } catch { Write-Host "  XP bar      : unavailable ($($_.Exception.Message))" -ForegroundColor Yellow }
 }
 
+# Party window health/mana bars (its own block: a problem here can't switch off the XP bar or the reader)
+$PartyBarsOn = $false
+if ($OcrOn) {
+  try {
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+public static class MnMParty {
+  // Party window: every red (health) and blue (mana) bar, as "#PBAR h|m y x0 x1" lines. y is in the text
+  // reader's (scaled) coordinates so the dashboard can match each bar to the name written on it.
+  static bool IsBlue(byte b, byte g, byte r) { return b >= 120 && b - r >= 60 && b - g >= 40; }
+  public static string[] PartyBars(int x, int y, int w, int h, double scale) {
+    var res = new System.Collections.Generic.List<string>();
+    using (Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
+      using (Graphics gr = Graphics.FromImage(bmp)) gr.CopyFromScreen(x, y, 0, 0, new Size(w, h));
+      var data = bmp.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+      int stride = data.Stride; byte[] px = new byte[stride * h];
+      Marshal.Copy(data.Scan0, px, 0, px.Length); bmp.UnlockBits(data);
+      for (int kind = 0; kind < 2; kind++) {
+        int[] x0s = new int[h], x1s = new int[h]; bool[] on = new bool[h];
+        for (int row = 0; row < h; row++) {
+          int o = row * stride, a = -1, z = -1, n = 0;
+          for (int c = 0; c < w; c++) { int i = o + c * 3; bool hit = kind == 0 ? (px[i + 2] >= 110 && px[i + 2] - px[i + 1] >= 50 && px[i + 2] - px[i] >= 50) : IsBlue(px[i], px[i + 1], px[i + 2]); if (hit) { if (a < 0) a = c; z = c; n++; } }
+          on[row] = n >= 4; x0s[row] = a; x1s[row] = z;
+        }
+        int r0 = -1, last = -1; var rows = new System.Collections.Generic.List<int>();
+        System.Action flush = () => {
+          if (r0 >= 0 && last - r0 >= 2) {
+            var a0 = new System.Collections.Generic.List<int>(); var a1 = new System.Collections.Generic.List<int>();
+            foreach (int k in rows) { a0.Add(x0s[k]); a1.Add(x1s[k]); }
+            a0.Sort(); a1.Sort();
+            int yc = (int)(((r0 + last) / 2.0) * scale);
+            res.Add("#PBAR " + (kind == 0 ? "h " : "m ") + yc + " " + a0[a0.Count / 2] + " " + a1[a1.Count / 2]);
+          }
+          r0 = -1; last = -1; rows.Clear();
+        };
+        for (int row = 0; row < h; row++) {
+          if (on[row]) {
+            if (r0 >= 0 && (row - last > 8 || Math.Abs(x1s[row] - x1s[last]) > 8)) flush();
+            if (r0 < 0) r0 = row;
+            last = row; rows.Add(row);
+          } else if (r0 >= 0 && row - last > 8) flush();
+        }
+        flush();
+      }
+    }
+    return res.ToArray();
+  }
+}
+'@
+    $PartyBarsOn = $true
+    Write-Host '  Party bars  : ready'
+  } catch { Write-Host "  Party bars  : unavailable ($($_.Exception.Message))" -ForegroundColor Yellow }
+}
+
 function BitmapToPng($bmp) {
   $ms = New-Object System.IO.MemoryStream
   $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -264,6 +320,9 @@ function OcrTick {
       $lines = OcrRegion $r
       if ($BarOn -and [string]$r.name -match 'stat|xp|exp') {   # character window: also measure the XP bar
         try { $f = [MnMBar]::BarFill([int]$r.x, [int]$r.y, [int]$r.w, [int]$r.h); if ($f -ge 0) { $lines = @($lines) + ('#XPBAR ' + $f.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture)) } } catch { }
+      }
+      if ($PartyBarsOn -and [string]$r.name -match 'party') {   # party window: health and mana bars
+        try { $lines = @($lines) + @([MnMParty]::PartyBars([int]$r.x, [int]$r.y, [int]$r.w, [int]$r.h, [double]$Ocr.scale)) } catch { }
       }
       if ($BarOn -and [string]$r.name -match 'target') {   # target window: measure its health bar
         try { $f = [MnMBar]::BarFill([int]$r.x, [int]$r.y, [int]$r.w, [int]$r.h, 1); if ($f -ge 0) { $lines = @($lines) + ('#TGTBAR ' + $f.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture)) } } catch { }
