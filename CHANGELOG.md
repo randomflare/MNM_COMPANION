@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+- Session recap: XP and levels gained, kills, named killed, coin and loot value (with per-hour rates), best loot, your DPS against a typical player of your class, deaths (yours and your group's), who broke your mezzes, and buff uptime.
+- A **Recap** button on the Session panel opens it. Recaps are saved by date when you press Reset, switch character or close the app.
+- Past sessions are listed on the Log tab. "Download page" saves a recap as a web page you can send to friends.
+- Counts your deaths and party members' deaths from chat.
+
 ## 1.5.0
 - Camp panel on the dashboard: how long you've camped, named and placeholder kills, where the spawn window is, and what the camp earns (loot value, coin and XP per hour).
 - Learns each named's placeholder pattern: how many placeholders died before it popped (e.g. "3, 5, 2, avg 3.3"), and shows where you are in the current cycle.

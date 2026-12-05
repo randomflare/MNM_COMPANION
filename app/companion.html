@@ -276,6 +276,10 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 .uprow b{text-align:right;font-variant-numeric:tabular-nums}
 .camphead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.camphead .sp{flex:1}
 .campstat{margin-top:4px;font-size:14px}
+.recap .rc-h{font-family:var(--serif,Georgia),serif;font-variant:small-caps;font-size:18px;color:var(--gold,#c9a45c);margin:2px 0 8px}
+.recap .rc-h span{display:block;font-family:inherit;font-variant:normal;font-size:12px;color:var(--dim,#9d9282)}
+.recap .rc-t{width:100%;border-collapse:collapse}.recap .rc-t td{padding:5px 4px;border-top:1px solid rgba(255,255,255,.06);vertical-align:top}
+.recap .rc-t td:first-child{color:var(--dim,#9d9282);width:130px}
 </style>
 </head>
 <body>
@@ -329,7 +333,7 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
       <div class="row" style="margin:6px 0 0;gap:6px;font-size:12px;flex-wrap:nowrap"><span class="dim">Warn: HP under</span><input type="number" id="hpLowIn" min="5" max="90" style="width:46px"><span class="dim">% · mana under</span><input type="number" id="manaLowIn" min="5" max="90" style="width:46px"><span class="dim">% · weight left</span><input type="number" id="wtNearIn" min="0" max="50" style="width:46px"></div>
     </div>
     <div class="card" id="sessCard">
-      <h2>Session <span class="sp"></span><span class="dim num" id="sessClock">0:00:00</span><button class="sm" id="sessReset">Reset</button></h2>
+      <h2>Session <span class="sp"></span><span class="dim num" id="sessClock">0:00:00</span><button class="sm" id="sessRecap" title="Summary of this session, saved by date">Recap</button><button class="sm" id="sessReset" title="Saves a recap, then starts a new session">Reset</button></h2>
       <div class="stats">
         <div class="stat"><b id="stXphr">–</b><span>XP % / hr</span></div>
         <div class="stat"><b id="stEta">–</b><span>To level</span></div>
@@ -693,6 +697,11 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
 <!-- ============ LOGS ============ -->
 <section class="tab" id="tab-log">
 <div class="card">
+  <h2>Past sessions</h2>
+  <p class="help">A recap is saved when you press Reset or Recap on the Session panel, switch character, or close the app (sessions shorter than 5 minutes are skipped). Click one to open it; "Download page" saves it as a web page you can send to friends.</p>
+  <table class="ed"><thead><tr><th>Started</th><th>Character</th><th>Length</th><th>XP</th><th>Kills</th><th>Coin + loot</th></tr></thead><tbody id="recapList"></tbody></table>
+</div>
+<div class="card">
   <h2>Combat log files <span class="sp"></span><span id="clogStatus"></span><button class="sm" id="clogOpen">Open folder</button><button class="sm" id="clogRefresh">↻</button></h2>
   <div class="row"><label><input type="checkbox" id="clogOn"> Save every combat message the screen reader sees, with its time</label></div>
   <p class="help" style="margin-top:0">Written in the <b>mm-combat-log</b> format (one JSON message per line, with a header saying who you are, your class and level) that <a href="https://worththecamp.com/dps" target="_blank" rel="noopener">Worth the Camp</a> reads, so the files can be shared for its class DPS charts. A new file starts for each character, after an hour away, or at 290,000 lines. Tells, says, guild and auction chat are left out. The text comes from the screen reader, so the odd misread letter is possible. Folder: <span class="dim" id="clogDir"></span></p>
@@ -963,7 +972,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1095,10 +1104,99 @@ function customAlert(text, sound, tts, fl, color = 'purple') {
   toast(text, color); feed('alert', `<b>${esc(text)}</b>`, { alert: true });
 }
 
+/* ---------------------------------------------------------------- session recap
+   A summary of the session: time played, XP and levels gained, kills and named, best loot, coin and loot
+   per hour, your DPS against your class, deaths, who broke your mezzes, and buff uptime. Saved by date
+   (last 60) when you reset the session, switch character or close the app, or any time with "Recap". */
+let RECAPS = [];
+try { RECAPS = JSON.parse(localStorage.getItem('mnm.recaps') || '[]'); } catch { RECAPS = []; }
+const xpAbs = (x) => (x ? x.lvl * 100 + x.pct : 0);
+function buildRecap() {
+  const t = now(), dur = t - S.start, hrs = Math.max(1 / 60, dur / 3600e3);
+  const xs = P().xp.filter((x) => x.t >= S.start - 60000);
+  const xpGain = xs.length >= 2 ? Math.max(0, xpAbs(xs[xs.length - 1]) - xpAbs(xs[0])) : 0;
+  const lvls = xs.length >= 2 ? xs[xs.length - 1].lvl - xs[0].lvl : 0;
+  const loot = Object.entries(SESSION_LOOT).map(([k, r]) => ({ k, qty: r.qty, v: (priceOf(k) || 0) * r.qty })).sort((a, b) => b.v - a.v).slice(0, 5);
+  const fights = (BF.hist[CUR] || []).filter((f) => f.t >= S.start), dps = fights.length ? pctile(fights.map((f) => f.dps), 0.5) : null;
+  const band = wtcBand(+P().level || 0), cls = WTC_CLASS(P().cls), c = band && WTC.bench[band[0]] && WTC.bench[band[0]].classes[cls];
+  const upt = {}; for (const r of UPT.hist.filter((h) => h.char === CUR && h.t >= S.start)) for (const [n, p] of Object.entries(r.pct)) (upt[n] = upt[n] || []).push(p);
+  return {
+    t, start: S.start, dur, char: CUR, cls: P().cls || '', level: +P().level || 0, zone: curZone,
+    kills: S.kills, named: (S.named || []).slice(), xpGain: Math.round(xpGain * 10) / 10, lvls, coin: S.coin, lootValue: S.lootValue, sold: S.sold,
+    perHr: { xp: Math.round((xpGain / hrs) * 10) / 10, coin: Math.round(S.coin / hrs), loot: Math.round(S.lootValue / hrs), kills: Math.round(S.kills / hrs) },
+    loot, dps: dps != null ? Math.round(dps * 10) / 10 : null, fights: fights.length, classMed: c ? c.med : null,
+    deaths: S.deaths || 0, groupDeaths: { ...(S.gDeaths || {}) }, breakers: { ...(S.breakers || {}) },
+    uptime: Object.fromEntries(Object.entries(upt).map(([n, a]) => [n, Math.round(a.reduce((x, y) => x + y, 0) / a.length)])),
+  };
+}
+function saveRecap(reason) {
+  if (PREVIEW || !S || now() - S.start < 5 * 60000 || !(S.kills || S.loots || S.coin)) return null;
+  const r = buildRecap(); r.reason = reason || '';
+  RECAPS = RECAPS.filter((x) => !(x.char === r.char && x.start === r.start)); RECAPS.push(r);
+  if (RECAPS.length > 60) RECAPS.splice(0, RECAPS.length - 60);
+  try { localStorage.setItem('mnm.recaps', JSON.stringify(RECAPS)); } catch {}
+  renderRecapList(); return r;
+}
+function recapHtml(r, standalone) {
+  const line = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const d = new Date(r.start);
+  const vs = r.dps != null && r.classMed ? ` (${Math.round((100 * r.dps) / r.classMed)}% of a typical ${esc(r.cls)}, median ${r.classMed})` : '';
+  const brk = Object.entries(r.breakers).sort((a, b) => b[1] - a[1]);
+  const gd = Object.entries(r.groupDeaths);
+  return `<div class="recap">
+  <div class="rc-h">${esc(r.char)}${r.cls ? ` · ${esc(r.cls)} ${r.level}` : ''}<span>${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${fmtDur(r.dur)}${r.zone ? ' · ' + esc(r.zone) : ''}</span></div>
+  <table class="rc-t">
+    ${line('Experience', `${r.xpGain}%${r.lvls > 0 ? ` · ${r.lvls} level${r.lvls > 1 ? 's' : ''} up 🎉` : ''} <span class="dim">(${r.perHr.xp}%/hr)</span>`)}
+    ${line('Kills', `${r.kills} <span class="dim">(${r.perHr.kills}/hr)</span>`)}
+    ${r.named.length ? line('Named', r.named.map(esc).join(', ')) : ''}
+    ${line('Coin', `${coinStr(r.coin)} <span class="dim">(${coinStr(r.perHr.coin)}/hr)</span>`)}
+    ${line('Loot value', `${coinStr(r.lootValue)} <span class="dim">(${coinStr(r.perHr.loot)}/hr)</span>${r.sold ? ` · sold ${coinStr(r.sold)}` : ''}`)}
+    ${r.loot.length ? line('Best loot', r.loot.map((l) => `${esc(l.k)}${l.qty > 1 ? ' ×' + l.qty : ''}${l.v ? ` <span class="dim">${coinStr(l.v)}</span>` : ''}`).join(', ')) : ''}
+    ${r.dps != null ? line('Your DPS', `${r.dps} <span class="dim">median of ${r.fights} fights${vs}</span>`) : ''}
+    ${line('Deaths', `${r.deaths}${gd.length ? ` <span class="dim">· group: ${gd.map(([n, c]) => `${esc(n)} ${c}`).join(', ')}</span>` : ''}`)}
+    ${brk.length ? line('Broke your mez', brk.map(([n, c]) => `${esc(n)} ${c}×`).join(', ')) : ''}
+    ${Object.keys(r.uptime).length ? line('Buff uptime', Object.entries(r.uptime).map(([n, p]) => `${esc(n)} ${p}%`).join(', ')) : ''}
+  </table>${standalone ? '<p style="color:#9d9282;font-size:12px">Made with MnM Companion</p>' : ''}</div>`;
+}
+function showRecap(r) {
+  const box = $('#aucItem'); box.style.display = '';
+  box.innerHTML = `<h2>Session recap <span class="sp"></span><button class="sm" id="rcDl" title="Save as a web page you can share">Download page</button><button class="sm" id="aucItemClose">✕</button></h2>${recapHtml(r)}`;
+  $('#aucItemClose').onclick = () => { box.style.display = 'none'; };
+  $('#rcDl').onclick = () => {
+    const css = '.recap{font:15px/1.5 Bahnschrift,"Segoe UI",sans-serif;color:#ebe3d4;max-width:640px;margin:40px auto;padding:24px;background:#221e1a;border:1px solid #3b342b;border-top:2px solid #c9a45c;border-radius:6px}.rc-h{font:22px "Palatino Linotype",Georgia,serif;font-variant:small-caps;color:#c9a45c;margin-bottom:10px}.rc-h span{display:block;font:13px Bahnschrift,sans-serif;color:#9d9282;font-variant:normal}.rc-t{width:100%;border-collapse:collapse}.rc-t td{padding:6px 4px;border-top:1px solid #2b261f;vertical-align:top}.rc-t td:first-child{color:#9d9282;width:140px}.dim{color:#9d9282;font-weight:400}body{background:#1a1714;margin:0}';
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(r.char)} · session ${new Date(r.start).toLocaleDateString()}</title><style>${css}</style></head><body>${recapHtml(r, true)}</body></html>`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    a.download = `${r.char}-session-${new Date(r.start).toISOString().slice(0, 10)}.html`; a.click();
+  };
+}
+function renderRecapList() {
+  const box = $('#recapList'); if (!box) return;
+  box.innerHTML = RECAPS.slice().reverse().map((r, i) => `<tr><td><a href="#" data-recap="${RECAPS.length - 1 - i}">${new Date(r.start).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</a></td><td>${esc(r.char)}</td><td class="dim">${fmtDur(r.dur)}</td><td>${r.xpGain}%</td><td>${r.kills}</td><td>${coinStr(r.coin + r.lootValue)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No saved sessions yet.</td></tr>';
+}
+function wireRecap() {
+  $('#sessRecap').onclick = () => { const r = saveRecap('button') || buildRecap(); showRecap(r); };
+  $('#recapList').onclick = (e) => { const a = e.target.closest('a[data-recap]'); if (!a) return; e.preventDefault(); showRecap(RECAPS[+a.dataset.recap]); };
+  window.addEventListener('beforeunload', () => saveRecap('closed'));
+  renderRecapList();
+}
+
 /* ---------------------------------------------------------------- session + stats */
 let S;
+const DEATH_SEEN = new Map();
+function deathLine(line, t) {
+  // "You have been slain by a fire beetle!" / "You died." / "Ellika has been slain by …" (party members)
+  let who = null;
+  if (/^You (?:have been|were) (?:slain|killed)\b|^You (?:have )?died\b/i.test(line)) who = 'you';
+  else { const m = line.match(/^(?:Your party member )?([A-Z][a-z']{2,}) (?:has been|was) (?:slain|killed) by\b|^([A-Z][a-z']{2,}) died\b/); const n = m && (m[1] || m[2]).toLowerCase(); if (n && PARTY.has(n)) who = n; }
+  if (!who || !S) return;
+  if (t - (DEATH_SEEN.get(who) || 0) < 30000) return;   // the screen reader sees the same line many times
+  DEATH_SEEN.set(who, t);
+  if (who === 'you') S.deaths = (S.deaths || 0) + 1;
+  else { const n = who[0].toUpperCase() + who.slice(1); S.gDeaths = S.gDeaths || {}; S.gDeaths[n] = (S.gDeaths[n] || 0) + 1; }
+}
 function resetSession() {
-  S = { start: now(), kills: 0, loots: 0, coin: 0, xpEv: 0, xpPctSum: 0, party: 1, lootValue: 0, sold: 0, breakers: {} }; SESSION_LOOT = {}; lootDirty = true;
+  if (S && typeof saveRecap === 'function') saveRecap('reset');
+  S = { start: now(), kills: 0, loots: 0, coin: 0, xpEv: 0, xpPctSum: 0, party: 1, lootValue: 0, sold: 0, breakers: {}, named: [], deaths: 0, gDeaths: {} }; SESSION_LOOT = {}; lootDirty = true;
   P().xp = P().xp.filter((x) => x.t > now() - 1000 * 60 * 60 * 6).slice(-1); // keep last sample as the baseline
   save();
 }
@@ -1201,7 +1299,7 @@ function undoSpot(id) {
 function onMobDeath(name, t = now(), quiet = false) {
   bleedOnDeath(name); dotsOnDeath(name);
   if (!name) return;
-  if (!quiet) { noteKill(name, t); noteNamedKill(name); campKill(name, t); }
+  if (!quiet) { noteKill(name, t); noteNamedKill(name); campKill(name, t); if (S && resolveNamed(name)) (S.named = S.named || []).push(resolveNamed(name).name); }
   const camp = campFor(name);
   if (camp && camp.name.toLowerCase() !== name.toLowerCase()) { startSpot(camp, name, t, quiet); return; }
   const d = resolveNamed(name); if (!d) return;
@@ -1458,7 +1556,7 @@ function parseLine(raw, t = now()) {
   if (line.length < 4) return null;
   CUR_LINE = line;
   if (/ auctions?,/.test(line) && aucLine(line, t)) return { type: 'auction' };
-  critStabLine(line, t);
+  critStabLine(line, t); deathLine(line, t);
   playerLine(line);
   if (bleedLine(line, t)) return { type: 'bleed' };
   dotLine(line, t);
@@ -4882,7 +4980,7 @@ function wire() {
   wireDash();
   for (const [k, v] of Object.entries(G().mezDur || {})) if (!learnedOk(k, v)) { delete G().mezDur[k]; save(); }   // drop durations learned from bad matches
   wireMap();
-  wireCamp();
+  wireCamp(); wireRecap();
   UPT.dirty = true; setInterval(() => { uptTick(); renderUptime(); }, 1000);
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };
