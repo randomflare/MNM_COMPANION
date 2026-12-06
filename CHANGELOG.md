@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.1
+- Damage meter: a groupmate's spells no longer show up as their own rows when the reader garbles the apostrophe ("Yestov•s Greater Flash of Lightning" now counts for Yestov).
+- Lines whose start was cut off at the window edge ("warden with their offhand for 28…") are no longer counted as a source called "warden".
+- The cut-off end of a spell name ("…ctified Weapon") goes to the person who casts it.
+- Damage taken: garbled verbs no longer split the tank into extra rows ("hitsJuggernuat", "bio Juggernuat").
+- Unknown names under 1% of the damage are hidden from the meter.
+- Replaying today's 19,756-line combat log: all the stray rows are gone except two tiny ones, now hidden.
+
 ## 1.8.0
 - Smart rest timer: the Character panel counts down until your health and mana are back to the level you pull at, using your measured regen per tick (e.g. "2:14 until ready to pull · waiting on mana 80%").
 - Set the levels per character under the bars ("Ready to pull at HP 90% · mana 80%"). Set mana to 0 to only wait on health.
