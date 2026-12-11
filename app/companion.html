@@ -412,6 +412,10 @@ ul.why{margin:6px 0 0;padding-left:16px;font-size:13px}ul.why li{margin:3px 0}
       <h2>Crowd control <span class="sp"></span><span class="dim" style="font-size:11px;text-transform:none;letter-spacing:0">mez and charm timers · who broke it</span></h2>
       <div id="mezList"></div>
     </div>
+    <div class="card" id="procCard">
+      <h2>Weapon procs <span class="sp"></span><select id="procView" class="sm" title="Whose procs to show"><option value="all">Everyone</option><option value="mine">Just me</option></select></h2>
+      <div id="procBody"></div>
+    </div>
     <div class="card" id="uptCard">
       <h2>Buff uptime <span class="dim" style="text-transform:none;letter-spacing:0">share of each fight your buffs and songs were up</span></h2>
       <div id="uptBody"></div>
@@ -982,7 +986,7 @@ function migrate(db) {
 }
 let saveT = null;
 // ?preview: a look-only copy of the dashboard (saves nothing, plays nothing, takes no hotkeys)
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const UPDATE_REPO = 'randomflare/MNM_COMPANION';
 const PREVIEW = /[?&]preview\b/.test(location.search);
 function save() {
@@ -1190,6 +1194,68 @@ function wireRecap() {
   renderRecapList();
 }
 
+
+/* ---------------------------------------------------------------- weapon procs
+   How often each person's weapon (or a proc buff like Vampirism or Sanctified Weapon) goes off: the number
+   of procs, procs per minute of combat, and procs per 100 melee hits. A proc is a named effect that isn't a
+   class spell or ability (those are in the spell list) and that nobody was seen casting. */
+const PROC = { by: {}, cast: new Set(), dirty: true, view: localStorage.getItem('mnm.procView') || 'all' };
+const PROC_NOT = /^(damage shield|bleed|poison|disease|bind wound|kill shot|barbed wound)\b/i;   // abilities the spell list doesn't have
+const lw = (s) => (s || '').toLowerCase().replace(/[^a-z0-9' ]/g, '').replace(/\s+/g, ' ').trim();
+let SP_WORDS = null;
+const PROC_OK = new Map();
+const wordsIn = (part, whole) => { const a = part.split(' '), b = whole.split(' '); let i = 0; for (const w of b) if (w === a[i]) i++; return i === a.length; };
+function isProcName(sp, who) {
+  const k = normL(sp); if (!k || k.length < 4 || PROC_NOT.test(sp)) return false;
+  if (SP_INDEX.has(k) || PROC.cast.has(k)) return false;
+  // a piece of a longer name ("Weapon", "Soul") already counted for this person
+  const w = lw(sp), fx = who && PROC.by[who] ? Object.keys(PROC.by[who].fx).map(lw) : [];
+  if (fx.some((n) => n !== w && n.length > w.length && wordsIn(w, n))) return false;
+  if (PROC_OK.has(w)) return PROC_OK.get(w);
+  // a class ability misread ("Strike VI", "Celestial Suike VI", "Feint Ill", "Whisding Slash IV")
+  if (!SP_WORDS) SP_WORDS = [...new Set(CLASSES.flatMap((c) => SPDB.classes[c].map((r) => lw(r[0]))))];
+  const lim = w.length >= 8 ? Math.max(2, Math.floor(w.length * 0.15)) : 1;
+  let ok = true;
+  for (const n of SP_WORDS) if ((w.includes(' ') && n.length > w.length && wordsIn(w, n)) || (Math.abs(n.length - w.length) <= lim && lev(n, w) <= lim)) { ok = false; break; }
+  PROC_OK.set(w, ok); return ok;
+}
+function procNote(who, spell, dmg, t, heal) {
+  if (!who) return;
+  const r = (PROC.by[who] = PROC.by[who] || { swings: 0, first: t, last: t, fx: {} });
+  r.last = t;
+  if (!spell) { r.swings++; return; }
+  if (!isProcName(spell, who)) return;
+  let name = spell.trim().replace(/\s+/g, ' ');
+  if (!r.fx[name]) {   // a misread of a proc already seen ("Vampmsm" → Vampirism)
+    const w = lw(name), seen = new Set(Object.values(PROC.by).flatMap((x) => Object.keys(x.fx)));
+    for (const n of seen) { const nw = lw(n); if (nw !== w && Math.abs(nw.length - w.length) <= 3 && lev(nw, w) <= Math.max(2, Math.floor(nw.length * 0.34))) { name = n; break; } }
+  }
+  const e = (r.fx[name] = r.fx[name] || { n: 0, dmg: 0, heal: 0, lastT: 0 });
+  if (t - e.lastT < 250 && !heal && !dmg) return;
+  e.n++; e.dmg += dmg || 0; e.heal += heal || 0; e.lastT = t; PROC.dirty = true;
+}
+function noteCast(name) { const k = normL(name); if (k) PROC.cast.add(k); }   // a spell someone casts on purpose is not a proc
+function renderProcs() {
+  const box = $('#procBody'); if (!box || !PROC.dirty) return; PROC.dirty = false;
+  const mins = Math.max(1 / 60, (M.sess.dur + (M.cur ? Math.max(0, M.cur.lastT - M.cur.start) : 0)) / 60000);
+  const rows = [];
+  for (const [who, r] of Object.entries(PROC.by)) for (const [fx, e] of Object.entries(r.fx)) {
+    if (PROC.view === 'mine' && who !== 'You') continue;
+    rows.push({ who, fx, e, swings: r.swings });
+  }
+  rows.sort((a, b) => b.e.n - a.e.n);
+  if (!rows.length) { box.innerHTML = `<div class="empty">No procs seen yet this session. They show up here as soon as someone's weapon or proc buff goes off.</div>`; return; }
+  box.innerHTML = `<table class="ed proc"><thead><tr><th>Who</th><th>Proc</th><th title="Times it went off this session">Count</th><th title="Per minute of combat">/min</th><th title="Procs per 100 melee hits that person landed">per 100 hits</th><th>Avg</th></tr></thead><tbody>${rows.map(({ who, fx, e, swings }) => {
+    const per100 = swings >= 20 ? ((100 * e.n) / swings).toFixed(1) : '–';
+    const avg = e.dmg ? `${Math.round(e.dmg / e.n)} dmg` : e.heal ? `${Math.round(e.heal / e.n)} heal` : '';
+    return `<tr><td><b>${esc(dispName(who))}</b>${memberTag(who)}</td><td>${esc(fx)}</td><td class="num">${e.n}</td><td class="num">${(e.n / mins).toFixed(2)}</td><td class="num" title="${swings} melee hits">${per100}</td><td class="num dim">${avg}</td></tr>`;
+  }).join('')}</tbody></table><div class="dim" style="font-size:12px;margin-top:4px">This session · ${fmtDur(mins * 60000)} of combat. "Per 100 hits" needs at least 20 melee hits from that person.</div>`;
+}
+function wireProcs() {
+  const sel = $('#procView'); if (sel) { sel.value = PROC.view; sel.onchange = () => { PROC.view = sel.value; try { localStorage.setItem('mnm.procView', PROC.view); } catch {} PROC.dirty = true; renderProcs(); }; }
+  setInterval(renderProcs, 1500);
+}
+
 /* ---------------------------------------------------------------- session + stats */
 let S;
 const DEATH_SEEN = new Map();
@@ -1206,6 +1272,7 @@ function deathLine(line, t) {
 }
 function resetSession() {
   if (S && typeof saveRecap === 'function') saveRecap('reset');
+  PROC.by = {}; PROC.dirty = true;
   S = { start: now(), kills: 0, loots: 0, coin: 0, xpEv: 0, xpPctSum: 0, party: 1, lootValue: 0, sold: 0, breakers: {}, named: [], deaths: 0, gDeaths: {} }; SESSION_LOOT = {}; lootDirty = true;
   P().xp = P().xp.filter((x) => x.t > now() - 1000 * 60 * 60 * 6).slice(-1); // keep last sample as the baseline
   save();
@@ -1534,6 +1601,7 @@ function addDamage(src, tgt, amt, t, spell, isPet) {
   benchAny(t); if (src === 'You' || isPet || PETS.has(src)) benchMine(src, spell, amt, t, src !== 'You');
   if (src === 'You' && !spell && tgt && t - (mapMeleeT.get(tgt) || 0) > 10000) { mapMeleeT.set(tgt, t); mapClue('melee', tgt, t); }
   checkNamedFight(tgt, t);
+  if (!isPet) procNote(src, spell, amt, t, 0);
   const r = (f.by[src] = f.by[src] || { dmg: 0, hits: 0, max: 0 });
   r.dmg += amt; r.hits++; r.max = Math.max(r.max, amt); if (r.first == null) r.first = t; r.last = t;
   f.tg[tgt] = (f.tg[tgt] || 0) + amt;
@@ -1580,6 +1648,7 @@ function parseLine(raw, t = now()) {
   CUR_LINE = line;
   if (/ auctions?,/.test(line) && aucLine(line, t)) return { type: 'auction' };
   critStabLine(line, t); deathLine(line, t);
+  { const bc = /^(?:You begin (?:casting|channeling|singing)|[A-Z][a-z']+ begins (?:casting|singing)) (.+?)[.!]?$/.exec(line); if (bc) noteCast(bc[1]); }
   playerLine(line);
   if (bleedLine(line, t)) return { type: 'bleed' };
   dotLine(line, t);
@@ -1591,7 +1660,7 @@ function parseLine(raw, t = now()) {
     const amt = g.amt ? parseFloat(String(g.amt).replace(/,/g, '')) : 0;
     switch (r.type) {
       case 'dmg': addDamage(g.src, g.tgt, amt, t, g.spell, /^Your pet /i.test(line)); break;
-      case 'heal': break;
+      case 'heal': { const hm = /^(Your|[A-Z][a-z]+)(?:'s)? (?!pet\b)([A-Z][\w' ]+?) heals /.exec(line); if (hm) procNote(hm[1] === 'Your' ? 'You' : canon(hm[1], ACTORS), hm[2].trim(), 0, t, amt); break; }
       case 'xp': S.xpEv++; if (amt) S.xpPctSum += amt; feed('chat', `✨ ${esc(line)}`); break;
       case 'level': builtin('level', {}, 'green'); break;
       case 'fade': {
@@ -5111,7 +5180,7 @@ function wire() {
   wireDash();
   for (const [k, v] of Object.entries(G().mezDur || {})) if (!learnedOk(k, v)) { delete G().mezDur[k]; save(); }   // drop durations learned from bad matches
   wireMap();
-  wireCamp(); wireRecap();
+  wireCamp(); wireRecap(); wireProcs();
   UPT.dirty = true; setInterval(() => { uptTick(); renderUptime(); }, 1000);
   $('#appVer').textContent = 'version ' + APP_VERSION;
   $('#updCheck').onclick = () => { $('#updState').textContent = 'Checking…'; checkUpdate(true); };

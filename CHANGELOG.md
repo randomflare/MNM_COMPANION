@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0
+- Weapon procs panel on the Dashboard: how often each person's weapon or proc buff goes off (Vampirism, Sanctified Weapon, Soul Reverberation, Celestial Vitality…).
+- For each proc it shows the count this session, procs per minute of combat, procs per 100 melee hits, and the average damage or healing. Switch between "Everyone" and "Just me".
+- Class spells and abilities (and anything someone is seen casting) aren't counted. Misread names are merged into the right proc.
+
 ## 1.8.1
 - Damage meter: a groupmate's spells no longer show up as their own rows when the reader garbles the apostrophe ("Yestov•s Greater Flash of Lightning" now counts for Yestov).
 - Lines whose start was cut off at the window edge ("warden with their offhand for 28…") are no longer counted as a source called "warden".
